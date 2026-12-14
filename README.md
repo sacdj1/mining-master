@@ -29,14 +29,14 @@ A client-side addon for **[Asteroid](https://modrinth.com/mod/asteroid)**, made 
 | Block Highlight | Highlights chosen blocks around you (`.block <block>`). |
 | Fancy Select | A nicer block selection outline. |
 | Clear Slots | Press X to empty your marked slots (hover a slot, press Z to mark it). |
-| Auto Extract | Press R in a loot chest to take everything, one stack at a time. |
+| Auto Extract | Press R in a loot chest to take everything, one stack at a time. Mining Masters plot only. |
 | Grass Boots | Shows the 3x3 area your Grass Boots affect. |
 | Mention Ping | Sound, mark and desktop notification when someone says your name. |
 | Auto Join | Joins Mining Masters when the game opens. |
 | Discord RPC | Discord status: what you're doing, inventory worth, museum progress. |
 | Extras | Small helpers (e.g. getting out of a block you're stuck in). |
 
-It also adds options to Asteroid's own modules: Break Indicators follow DiamondFire's break bar, Freecam has collision, Auto Clicker only clicks while you hold the button, at a human pace (up to 10 a second), and chat lines can be copied.
+It also adds options to Asteroid's own modules: Break Indicators follow DiamondFire's break bar, Freecam has collision and only works on the plot, Auto Clicker only repeats right click while you hold it, at a human pace (up to 10 a second) and only on the plot, Inventory Tweaks loses its automatic extract/insert/drop, and chat lines can be copied.
 
 **HUD elements:** item value, processor jobs, progression, museum, plus status lines for the guards.
 

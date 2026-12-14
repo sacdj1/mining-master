@@ -103,7 +103,7 @@ public class AutoExtract extends Module {
     }
 
     public AutoExtract() {
-        super(ReachThroughAddon.CATEGORY, "auto-extract", "Press extract-key in a chest to take everything that isn't blacklisted.");
+        super(ReachThroughAddon.CATEGORY, "auto-extract", "Press extract-key in a chest to take everything that isn't blacklisted. Only on the Mining Masters plot.");
     }
 
     @Override
@@ -113,7 +113,7 @@ public class AutoExtract extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post e) {
-        if (mc.player == null || mc.gameMode == null || mc.level == null) return;
+        if (mc.player == null || mc.gameMode == null || mc.level == null || !com.sacdj.reachthrough.ServerInfo.onPlot()) return;
         if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> scr) || scr instanceof InventoryScreen) {
             seen = looting = null;
             // Remember what you were aiming at right before a screen opens.

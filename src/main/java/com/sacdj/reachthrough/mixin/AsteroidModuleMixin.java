@@ -12,19 +12,25 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class AsteroidModuleMixin {
     @Inject(method = "activate(Z)V", at = @At("HEAD"), cancellable = true)
     private void reachthrough$blockLocked(boolean msg, CallbackInfo ci) {
-        if (Locks.isLocked((Module) (Object) this)) ci.cancel();
+        if (Locks.isLocked((Module) (Object) this)) { ci.cancel(); return; }
+        // Freecam only works on the Mining Masters plot.
+        if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) {
+            ci.cancel();
+            if (msg) meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam only works on the Mining Masters plot.");
+        }
     }
 
     /** No "X toggled on/off" chat message for a locked module (its key bind or .toggle). */
     @Inject(method = "sendToggledMsg", at = @At("HEAD"), cancellable = true)
     private void reachthrough$noLockedMsg(CallbackInfo ci) {
         if (Locks.isLocked((Module) (Object) this)) ci.cancel();
+        else if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) ci.cancel();
     }
 
     /** Freecam in the public build: the module's own text says collision is forced on (shown at the top of its settings). */
     @Inject(method = "getDescription", at = @At("RETURN"), cancellable = true)
     private void reachthrough$freecamNote(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<String> cir) {
         if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && com.sacdj.reachthrough.FreecamCollision.forced())
-            cir.setReturnValue(cir.getReturnValue() + " \u26A0 Public build: collision is always on - the camera can't fly through blocks and the bypass key does nothing.");
+            cir.setReturnValue(cir.getReturnValue() + " \u26A0 Only works on the Mining Masters plot, and collision is always on: the camera can't fly through blocks and the bypass key does nothing.");
     }
 }

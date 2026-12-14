@@ -13,15 +13,16 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.Minecraft;
 
 /**
- * Auto Clicker only clicks while you hold the button, at a human pace: hold left / right click and it clicks
- * at up to 10 clicks a second with uneven gaps, let go and it stops. Vanilla's own click cooldowns still apply. Asteroid's own always-clicking modes are removed (their settings are taken out and
+ * Auto Clicker, public build: right click only, only on the Mining Masters plot, only while you hold the button,
+ * at a human pace (up to 10 clicks a second with uneven gaps). Vanilla's own click cooldowns still apply.
+ * No left-click (attack) spamming at all. Asteroid's own always-clicking modes are removed (their settings are taken out and
  * kept on Disabled).
  */
 public final class AutoClickerSpam {
     private static AutoClicker module;
-    private static Setting<Boolean> left, right;
-    private static Setting<Integer> leftCps, rightCps;
-    private static long nextLeft, nextRight;
+    private static Setting<Boolean> right;
+    private static Setting<Integer> rightCps;
+    private static long nextRight;
     private static final java.util.Random RNG = new java.util.Random();
     /** Human limit. */
     private static final int MAX_CPS = 10;
@@ -40,22 +41,9 @@ public final class AutoClickerSpam {
         }
         forceModesOff();
         SettingGroup g = ac.settings.createGroup("Hold To Spam");
-        left = g.add(new BoolSetting.Builder()
-            .name("hold-to-spam-left")
-            .description("While you hold left click, keep clicking at about left-cps.")
-            .defaultValue(true)
-            .build());
-        leftCps = g.add(new IntSetting.Builder()
-            .name("left-cps")
-            .description("Clicks per second while held (human range, at most 10). The gaps vary a little, like real clicking.")
-            .defaultValue(8)
-            .range(1, MAX_CPS)
-            .sliderRange(1, MAX_CPS)
-            .visible(() -> left.get())
-            .build());
         right = g.add(new BoolSetting.Builder()
             .name("hold-to-spam-right")
-            .description("While you hold right click, keep clicking at about right-cps.")
+            .description("While you hold right click, keep clicking at about right-cps. Only on the Mining Masters plot.")
             .defaultValue(true)
             .build());
         rightCps = g.add(new IntSetting.Builder()
@@ -97,17 +85,9 @@ public final class AutoClickerSpam {
             if (module == null) return;
             forceModesOff();
             long now = System.currentTimeMillis();
-            if (!module.isActive() || mc.player == null) { nextLeft = nextRight = 0; return; }
+            if (!module.isActive() || mc.player == null || !com.sacdj.reachthrough.ServerInfo.onPlot()) { nextRight = 0; return; }
             Setting<?> inScreens = module.settings.get("while-in-screens");
-            if (mc.gui.screen() != null && !(inScreens != null && Boolean.TRUE.equals(inScreens.get()))) { nextLeft = nextRight = 0; return; }
-            if (left.get() && mc.mouseHandler.isLeftPressed()) {
-                if (nextLeft == 0) nextLeft = now + gap(leftCps.get()); // your own press is the first click
-                else if (now >= nextLeft) {
-                    Utils.leftClick();
-                    mc.options.keyAttack.setDown(true); // leftClick() lets go of the key; you're still holding it
-                    nextLeft = now + gap(leftCps.get());
-                }
-            } else nextLeft = 0;
+            if (mc.gui.screen() != null && !(inScreens != null && Boolean.TRUE.equals(inScreens.get()))) { nextRight = 0; return; }
             if (right.get() && mc.mouseHandler.isRightPressed()) {
                 if (nextRight == 0) nextRight = now + gap(rightCps.get());
                 else if (now >= nextRight) {
