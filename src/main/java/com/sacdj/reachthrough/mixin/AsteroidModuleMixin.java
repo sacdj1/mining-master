@@ -31,6 +31,6 @@ public abstract class AsteroidModuleMixin {
     @Inject(method = "getDescription", at = @At("RETURN"), cancellable = true)
     private void reachthrough$freecamNote(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<String> cir) {
         if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && com.sacdj.reachthrough.FreecamCollision.forced())
-            cir.setReturnValue(cir.getReturnValue() + " Works on the Mining Masters plot.");
+            cir.setReturnValue(cir.getReturnValue() + " Works on the Mining Masters plot. The camera stops at walls.");
     }
 }

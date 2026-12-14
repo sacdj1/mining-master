@@ -100,11 +100,11 @@ public final class FreecamCollision {
             .build()
         );
         bypassToggled = keepToggle.get() && toggledState.get();
-        // Collision can't be switched off or bypassed in this build, so those settings aren't shown.
+        // Collision only in this build: it can't be switched off, bypassed or swapped for Suffocate, so those settings aren't shown.
         java.util.Iterator<Setting<?>> it = g.iterator();
         while (it.hasNext()) {
             String n = it.next().name;
-            if (n.equals("collision") || n.equals("bypass-key") || n.equals("bypass-mode") || n.equals("remember-toggle")) it.remove();
+            if (n.equals("wall-mode") || n.equals("collision") || n.equals("bypass-key") || n.equals("bypass-mode") || n.equals("remember-toggle")) it.remove();
         }
         MeteorClient.EVENT_BUS.subscribe(new FreecamCollision.Listener());
     }
@@ -140,6 +140,7 @@ public final class FreecamCollision {
             Freecam fc = Modules.get().get(Freecam.class);
             boolean forced = forced();
             if (forced && !collision.get()) collision.set(true); // public build: can't be switched off
+            if (forced && wallMode.get() != WallMode.Collision) wallMode.set(WallMode.Collision); // and no Suffocate mode
             if (wallMode.get() == WallMode.Suffocate) return; // no collision: the screen is covered inside blocks instead
             if (!collision.get()) return;
             if (fc == null || !fc.isActive()) {
