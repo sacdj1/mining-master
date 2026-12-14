@@ -223,7 +223,7 @@ public class BlockHighlight extends Module {
 
     public BlockHighlight() {
         super(ReachThroughAddon.CATEGORY, "block-highlight",
-            "Colours the visible faces of chosen blocks near you (not through walls), with colour cycle, rainbow and striped borders.");
+            "Colours the visible faces of chosen blocks near you, with colour cycle, rainbow and striped borders.");
     }
 
     // Patterns

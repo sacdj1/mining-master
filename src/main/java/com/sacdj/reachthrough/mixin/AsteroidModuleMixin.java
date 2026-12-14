@@ -27,10 +27,10 @@ public abstract class AsteroidModuleMixin {
         else if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) ci.cancel();
     }
 
-    /** Freecam in the public build: the module's own text says collision is forced on (shown at the top of its settings). */
+    /** Freecam: its text says where it works (shown at the top of its settings). */
     @Inject(method = "getDescription", at = @At("RETURN"), cancellable = true)
     private void reachthrough$freecamNote(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<String> cir) {
         if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && com.sacdj.reachthrough.FreecamCollision.forced())
-            cir.setReturnValue(cir.getReturnValue() + " \u26A0 Only works on the Mining Masters plot, and collision is always on: the camera can't fly through blocks and the bypass key does nothing.");
+            cir.setReturnValue(cir.getReturnValue() + " Works on the Mining Masters plot.");
     }
 }

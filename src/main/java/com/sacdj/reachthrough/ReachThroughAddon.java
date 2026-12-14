@@ -51,6 +51,7 @@ public class ReachThroughAddon extends MeteorAddon {
         AsteroidDefaults.install();
         ModifiedCategory.install();
         InventoryTweaksLimits.install();
+        PublicTweaks.install();
     }
 
     @Override

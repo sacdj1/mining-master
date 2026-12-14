@@ -40,6 +40,7 @@ public class ActivationWatchdog {
         GuiColors.install();
         DefaultOn.tick();
         InventoryTweaksLimits.tick();
+        PublicTweaks.tick();
         // Freecam only on the Mining Masters plot: switch it off when you leave.
         var fc = Modules.get().get(meteordevelopment.meteorclient.systems.modules.render.Freecam.class);
         if (fc != null && fc.isActive() && !ServerInfo.onPlot()) {

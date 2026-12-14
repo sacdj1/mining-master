@@ -16,8 +16,9 @@ import java.util.Properties;
 
 /**
  * .dev shows/hides the dev category (Mining Master Dev: debugging tools). While hidden, its modules are gone
- * from the GUI, search, module commands and suggestions, and can't be switched on. Asteroid's Nametags,
- * Tracers and Xray are always hidden like that. Saved in
+ * from the GUI, search, module commands and suggestions, and can't be switched on. Some of Asteroid's own
+ * modules (Nametags, Tracers, Xray, Block ESP, Middle Click Extra, Discord Presence, Auto Tool) are always hidden
+ * like that. Saved in
  * mining-master/locks.properties.
  */
 public final class Locks {
@@ -31,10 +32,14 @@ public final class Locks {
 
     public static boolean isLocked(Module m) {
         if (m == null) return false;
-        // Not in this build: Nametags and Tracers show where players (and mobs) are through walls, Xray shows ores.
+        // Asteroid modules left out of this build.
         if (m instanceof meteordevelopment.meteorclient.systems.modules.render.Nametags
             || m instanceof meteordevelopment.meteorclient.systems.modules.render.Tracers
-            || m instanceof meteordevelopment.meteorclient.systems.modules.render.Xray) return true;
+            || m instanceof meteordevelopment.meteorclient.systems.modules.render.Xray
+            || m instanceof meteordevelopment.meteorclient.systems.modules.render.blockesp.BlockESP
+            || m instanceof meteordevelopment.meteorclient.systems.modules.player.MiddleClickExtra
+            || m instanceof meteordevelopment.meteorclient.systems.modules.misc.DiscordPresence // Discord RPC replaces it
+            || m instanceof meteordevelopment.meteorclient.systems.modules.player.AutoTool) return true;
         load();
         return !dev && m.category == ReachThroughAddon.DEV_CATEGORY;
     }

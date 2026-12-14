@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Fancy Select (formerly Gradient Selection): Asteroid's block-selection outline, but with smooth colour gradients (same colour math as
+ * Fancy Selection: Asteroid's block-selection outline, but with smooth colour gradients (same colour math as
  * SSBU's Block Highlight: colour cycle, RGB, per-corner gradients) and an optional glide between blocks.
  * Replaces the vanilla outline while it's on.
  */
@@ -178,9 +178,8 @@ public class FancySelect extends Module {
     );
 
     public FancySelect() {
-        super(ReachThroughAddon.CATEGORY, "fancy-select",
-            "The outline on the block you look at, with smooth animated colour gradients. Replaces the vanilla outline.",
-            "gradient-selection"); // its old name, still found by search
+        super(ReachThroughAddon.CATEGORY, "fancy-selection",
+            "The outline on the block you look at, with smooth animated colour gradients. Replaces the vanilla outline.");
     }
 
     /** True while this replaces the vanilla block outline. */

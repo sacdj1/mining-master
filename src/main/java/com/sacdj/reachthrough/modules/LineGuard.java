@@ -37,7 +37,7 @@ public class LineGuard extends Module {
     private final Setting<Mode> mode = sgGeneral.add(new EnumSetting.Builder<Mode>()
         .name("mode")
         .description("Locked = a fixed tunnel set when you turn it on (or press set-line-key). Facing = always straight ahead of you, in the N/E/S/W direction you look.")
-        .defaultValue(Mode.Locked)
+        .defaultValue(Mode.Facing)
         .onChanged(m -> relock())
         .build()
     );
@@ -151,7 +151,7 @@ public class LineGuard extends Module {
     private Direction dir = Direction.NORTH;
 
     public LineGuard() {
-        super(ReachThroughAddon.CATEGORY, "line-guard", "Only lets you break blocks in a straight tunnel ahead of you (a guard, it never mines for you).");
+        super(ReachThroughAddon.CATEGORY, "line-guard", "Only lets you break blocks in a straight tunnel ahead of you.");
     }
 
     @Override

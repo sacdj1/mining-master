@@ -27,7 +27,7 @@ A client-side addon for **[Asteroid](https://modrinth.com/mod/asteroid)**, made 
 | Mine Area | Named boxes for your mining areas, with a HUD. |
 | Fall Preventer | Won't let you break a block that would drop you into a fall that kills you. |
 | Block Highlight | Highlights chosen blocks around you (`.block <block>`). |
-| Fancy Select | A nicer block selection outline. |
+| Fancy Selection | A nicer block selection outline. |
 | Clear Slots | Press X to empty your marked slots (hover a slot, press Z to mark it). |
 | Extract Key | Press R in a loot chest to take everything, one stack at a time. Mining Masters plot only. |
 | Snowball | While you hold a snowball, shows where it lands and the 3x3 of snow it makes. Plot only. |

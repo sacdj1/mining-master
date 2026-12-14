@@ -58,7 +58,7 @@ public final class FreecamCollision {
         );
         collision = g.add(new BoolSetting.Builder()
             .name("collision")
-            .description("Collision wall-mode: Freecam can't fly through blocks: it stops at walls and slides along them, like walking. (Starting inside a block still lets you fly out.) Always on in the public build - it can't be switched off or bypassed there.")
+            .description("Collision wall-mode: Freecam stops at walls and slides along them, like walking. (Starting inside a block still lets you fly out.) Always on in the public build - it can't be switched off or bypassed there.")
             .defaultValue(true)
             .build()
         );
@@ -68,7 +68,7 @@ public final class FreecamCollision {
             .defaultValue(0.4)
             .range(0.05, 1.8)
             .sliderRange(0.1, 1)
-            .visible(collision::get)
+            .visible(() -> wallMode.get() == WallMode.Collision)
             .build()
         );
         bypassKey = g.add(new KeybindSetting.Builder()
@@ -100,6 +100,12 @@ public final class FreecamCollision {
             .build()
         );
         bypassToggled = keepToggle.get() && toggledState.get();
+        // Collision can't be switched off or bypassed in this build, so those settings aren't shown.
+        java.util.Iterator<Setting<?>> it = g.iterator();
+        while (it.hasNext()) {
+            String n = it.next().name;
+            if (n.equals("collision") || n.equals("bypass-key") || n.equals("bypass-mode") || n.equals("remember-toggle")) it.remove();
+        }
         MeteorClient.EVENT_BUS.subscribe(new FreecamCollision.Listener());
     }
 

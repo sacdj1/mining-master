@@ -22,7 +22,8 @@ public final class ModifiedCategory {
 
     @SuppressWarnings("unchecked")
     private static final List<Class<? extends Module>> MODULES = List.of(
-        Freecam.class, BreakIndicators.class, AutoClicker.class, InventoryTweaks.class, BetterChat.class);
+        Freecam.class, BreakIndicators.class, AutoClicker.class, InventoryTweaks.class, BetterChat.class,
+        meteordevelopment.meteorclient.systems.modules.render.CameraTweaks.class);
 
     private ModifiedCategory() {}
 

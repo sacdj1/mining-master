@@ -143,6 +143,12 @@ public class ClearSlots extends Module {
     private boolean keyWasDown;
     private final BitSet clear = new BitSet(36);
     private int wait;
+    /** The last slot we moved/dropped from and what was in it, to see if the server put it back. */
+    private int lastSlot = -1;
+    private ItemStack lastStack = ItemStack.EMPTY;
+    private final int[] fails = new int[36];
+    /** Slots the server keeps refilling (a plot that blocks inventory clicks): left alone until their item changes. */
+    private final java.util.Map<Integer, ItemStack> stuck = new java.util.HashMap<>();
 
     public ClearSlots() {
         super(ReachThroughAddon.CATEGORY, "clear-slots", "Keeps marked slots empty (hover a slot and press mark-key to mark it): items are moved to a free slot, or dropped if there's no room.");
@@ -222,9 +228,26 @@ public class ClearSlots extends Module {
         if (screen != null && !(inInventory.get() && screen instanceof InventoryScreen)) return;
         if (!mc.player.containerMenu.getCarried().isEmpty()) return; // don't fight the player's cursor
         Inventory inv = mc.player.getInventory();
+        // Did the last move/drop stick? If the server put the same stack straight back, don't keep clicking
+        // forever (that spams inventory clicks and makes the inventory lock up / lag): give up on that slot.
+        if (lastSlot >= 0) {
+            if (ItemStack.matches(inv.getItem(lastSlot), lastStack)) {
+                if (++fails[lastSlot] >= 2) {
+                    stuck.put(lastSlot, lastStack.copy());
+                    fails[lastSlot] = 0;
+                    if (notify.get()) info("Leaving slot %d alone: the server keeps putting %s back.", lastSlot + 1, lastStack.getHoverName().getString());
+                }
+            } else fails[lastSlot] = 0;
+            lastSlot = -1;
+        }
         BitSet keep = clearSlots();
         for (int i = keep.nextSetBit(0); i >= 0 && i < 36; i = keep.nextSetBit(i + 1)) {
             ItemStack stack = inv.getItem(i);
+            ItemStack gaveUp = stuck.get(i);
+            if (gaveUp != null) {
+                if (ItemStack.matches(stack, gaveUp)) continue;
+                stuck.remove(i); // something else is in it now: try again
+            }
             if (stack.isEmpty() || held(stack)) continue;
             int to = freeSlot(inv, keep);
             if (to >= 0) {
@@ -235,7 +258,9 @@ public class ClearSlots extends Module {
             } else {
                 continue;
             }
-            wait = delay.get();
+            lastSlot = i;
+            lastStack = stack.copy();
+            wait = Math.max(2, delay.get()); // give the server time to answer before the next click
             return;
         }
         pass = false; // nothing (more) to do: the keypress pass is over
