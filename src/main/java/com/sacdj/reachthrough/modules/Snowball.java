@@ -70,8 +70,8 @@ public class Snowball extends Module {
 
     private final Setting<Plane> plane = sgArea.add(new EnumSetting.Builder<Plane>()
         .name("plane")
-        .description("HitFace = the area lies flat on the face the snowball hits (a wall hit gives an upright square). Horizontal = always a flat square.")
-        .defaultValue(Plane.HitFace)
+        .description("Horizontal = always a flat layer (what Mining Masters snowballs make). HitFace = lies on the face it hits, so a wall hit gives an upright square.")
+        .defaultValue(Plane.Horizontal)
         .build()
     );
 
