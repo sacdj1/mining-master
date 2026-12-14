@@ -1,0 +1,165 @@
+package com.sacdj.reachthrough.modules;
+
+import com.sacdj.reachthrough.ReachThroughAddon;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.renderer.Renderer3D;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.settings.BoolSetting;
+import meteordevelopment.meteorclient.settings.ColorSetting;
+import meteordevelopment.meteorclient.settings.EnumSetting;
+import meteordevelopment.meteorclient.settings.IntSetting;
+import meteordevelopment.meteorclient.settings.Setting;
+import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.systems.modules.Module;
+import meteordevelopment.meteorclient.utils.entity.simulator.ProjectileEntitySimulator;
+import meteordevelopment.meteorclient.utils.entity.simulator.SimulationStep;
+import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import meteordevelopment.orbit.EventHandler;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import org.joml.Vector3d;
+
+/**
+ * Snowball: while you hold a snowball, shows where it would land and the area of snow blocks it makes there
+ * (3x3 on Mining Masters). Uses Asteroid's projectile simulator (same flight as the real snowball).
+ */
+public class Snowball extends Module {
+    private final SettingGroup sgGeneral = settings.getDefaultGroup();
+    private final SettingGroup sgArea = settings.createGroup("Area");
+
+    public enum Plane { HitFace, Horizontal }
+    public enum Position { OnHitBlock, InFront }
+
+    // General
+
+    private final Setting<Boolean> showPath = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-path")
+        .description("Draw the snowball's flight path.")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<SettingColor> pathColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("path-color")
+        .defaultValue(new SettingColor(200, 235, 255, 200))
+        .visible(showPath::get)
+        .build()
+    );
+
+    private final Setting<Boolean> onTop = sgGeneral.add(new BoolSetting.Builder()
+        .name("draw-on-top")
+        .description("Draw over blocks. Off = hidden behind blocks like a normal object.")
+        .defaultValue(true)
+        .build()
+    );
+
+    // Area
+
+    private final Setting<Integer> size = sgArea.add(new IntSetting.Builder()
+        .name("size")
+        .description("Width of the snow area in blocks (3 = 3x3).")
+        .defaultValue(3)
+        .range(1, 9)
+        .sliderRange(1, 7)
+        .build()
+    );
+
+    private final Setting<Plane> plane = sgArea.add(new EnumSetting.Builder<Plane>()
+        .name("plane")
+        .description("HitFace = the area lies flat on the face the snowball hits (a wall hit gives an upright square). Horizontal = always a flat square.")
+        .defaultValue(Plane.HitFace)
+        .build()
+    );
+
+    private final Setting<Position> position = sgArea.add(new EnumSetting.Builder<Position>()
+        .name("position")
+        .description("OnHitBlock = centred on the block the snowball hits. InFront = one block out from the face it hits (where new blocks would be placed).")
+        .defaultValue(Position.OnHitBlock)
+        .build()
+    );
+
+    private final Setting<ShapeMode> shapeMode = sgArea.add(new EnumSetting.Builder<ShapeMode>()
+        .name("shape-mode")
+        .defaultValue(ShapeMode.Both)
+        .build()
+    );
+
+    private final Setting<SettingColor> sideColor = sgArea.add(new ColorSetting.Builder()
+        .name("side-color")
+        .defaultValue(new SettingColor(235, 245, 255, 45))
+        .build()
+    );
+
+    private final Setting<SettingColor> lineColor = sgArea.add(new ColorSetting.Builder()
+        .name("line-color")
+        .defaultValue(new SettingColor(150, 210, 255, 255))
+        .build()
+    );
+
+    private final Setting<SettingColor> centerColor = sgArea.add(new ColorSetting.Builder()
+        .name("center-color")
+        .description("Outline of the block the snowball actually hits.")
+        .defaultValue(new SettingColor(255, 255, 255, 255))
+        .build()
+    );
+
+    private final ProjectileEntitySimulator sim = new ProjectileEntitySimulator();
+
+    public Snowball() {
+        super(ReachThroughAddon.CATEGORY, "snowball",
+            "While you hold a snowball, shows where it lands and the 3x3 of snow blocks it makes. Only on the Mining Masters plot.");
+    }
+
+    /** Only on the Mining Masters plot (a landing preview would be an unfair edge in PvP elsewhere). */
+    protected boolean allowed() {
+        return com.sacdj.reachthrough.ServerInfo.onPlot();
+    }
+
+    @EventHandler
+    private void onRender(Render3DEvent event) {
+        if (mc.player == null || mc.level == null || !allowed()) return;
+        ItemStack stack = mc.player.getMainHandItem();
+        if (!stack.is(Items.SNOWBALL)) stack = mc.player.getOffhandItem();
+        if (!stack.is(Items.SNOWBALL)) return;
+        if (!sim.set(mc.player, stack, 0, true, event.tickDelta)) return;
+
+        Renderer3D r = onTop.get() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
+        BlockHitResult hit = null;
+        Vector3d prev = new Vector3d(sim.pos);
+        for (int i = 0; i < 400; i++) {
+            SimulationStep step = sim.tick();
+            if (showPath.get() && i > 0) r.line(prev.x, prev.y, prev.z, sim.pos.x, sim.pos.y, sim.pos.z, pathColor.get());
+            prev.set(sim.pos);
+            if (step.shouldStop) {
+                if (step.hitResults != null) {
+                    for (HitResult h : step.hitResults) {
+                        if (h instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK) { hit = b; break; }
+                    }
+                }
+                break;
+            }
+            if (sim.pos.y < mc.level.getMinY() - 16) break;
+        }
+        if (hit == null) return;
+
+        Direction face = hit.getDirection();
+        BlockPos center = position.get() == Position.InFront ? hit.getBlockPos().relative(face) : hit.getBlockPos();
+        Direction.Axis normal = plane.get() == Plane.Horizontal ? Direction.Axis.Y : face.getAxis();
+        int half = (size.get() - 1) / 2, extra = (size.get() - 1) % 2; // even sizes lean to the positive side
+        for (int a = -half; a <= half + extra; a++) {
+            for (int b = -half; b <= half + extra; b++) {
+                BlockPos p = switch (normal) {
+                    case X -> center.offset(0, a, b);
+                    case Y -> center.offset(a, 0, b);
+                    case Z -> center.offset(a, b, 0);
+                };
+                r.box(p, sideColor.get(), lineColor.get(), shapeMode.get(), 0);
+            }
+        }
+        r.box(center, sideColor.get(), centerColor.get(), ShapeMode.Lines, 0);
+    }
+}

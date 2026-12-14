@@ -33,6 +33,7 @@ public class ReachThroughAddon extends MeteorAddon {
         Modules.get().add(new com.sacdj.reachthrough.modules.GrassBoots());
         Modules.get().add(new com.sacdj.reachthrough.modules.ClearSlots());
         Modules.get().add(new com.sacdj.reachthrough.modules.SoundReducer());
+        Modules.get().add(new com.sacdj.reachthrough.modules.Snowball());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.KeyConflictsCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.BlockCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.SnapshotCommand());
