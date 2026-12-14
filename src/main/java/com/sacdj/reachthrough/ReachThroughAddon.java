@@ -49,12 +49,14 @@ public class ReachThroughAddon extends MeteorAddon {
         ChatCopy.install();
         GuiColors.install();
         AsteroidDefaults.install();
+        ModifiedCategory.install();
         InventoryTweaksLimits.install();
     }
 
     @Override
     public void onRegisterCategories() {
         Modules.registerCategory(CATEGORY);
+        Modules.registerCategory(ModifiedCategory.MODIFIED);
         Modules.registerCategory(DEV_CATEGORY);
     }
 
