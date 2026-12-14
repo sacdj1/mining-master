@@ -226,6 +226,8 @@ public class MineArea extends Module {
         boolean anyY;
         /** Optional place name for this box (shown on Discord RPC instead of the area name). */
         String name = "";
+        /** Own colour, or null = the area's colour. */
+        Integer color;
 
         Box(BlockPos c1, BlockPos c2, boolean anyY) {
             this.c1 = c1;
@@ -267,6 +269,7 @@ public class MineArea extends Module {
             if (c1 != null) sb.append(c1.getX()).append(' ').append(c1.getY()).append(' ').append(c1.getZ());
             if (c2 != null) sb.append(' ').append(c2.getX()).append(' ').append(c2.getY()).append(' ').append(c2.getZ());
             if (anyY) sb.append(" anyy");
+            if (color != null) sb.append(String.format(" #%06X", color & 0xFFFFFF));
             return sb.toString().trim();
         }
     }
@@ -320,7 +323,7 @@ public class MineArea extends Module {
         return s.replace(":", "").replace("|", "").replace("=", "").trim();
     }
 
-    /** "[Name = ]x y z x y z [anyy]" */
+    /** "[Name = ]x y z x y z [anyy] [#RRGGBB]" */
     private static Box parseBox(String s) {
         String boxName = "";
         int eq = s.indexOf('=');
@@ -328,8 +331,15 @@ public class MineArea extends Module {
             boxName = cleanBoxName(s.substring(0, eq));
             s = s.substring(eq + 1);
         }
+        Integer boxColor = null;
+        Matcher hex = HEX.matcher(s);
+        if (hex.find()) {
+            boxColor = Integer.parseInt(hex.group(1), 16);
+            s = s.substring(0, hex.start()) + s.substring(hex.end()); // its digits aren't coordinates
+        }
         Box made = parseBoxCoords(s);
         made.name = boxName;
+        made.color = boxColor;
         return made;
     }
 
@@ -762,14 +772,21 @@ public class MineArea extends Module {
 
     /** Meteor's full colour picker for one area. */
     private void openColorPicker(int i, Runnable after) {
-        int rgb = rgbFor(i);
+        openColorPicker(i, -1, after);
+    }
+
+    /** bi >= 0: that box's own colour; otherwise the area's. */
+    private void openColorPicker(int i, int bi, Runnable after) {
+        Box box = bi >= 0 ? areas().get(i).boxes.get(bi) : null;
+        int rgb = box != null && box.color != null ? box.color : rgbFor(i);
+        java.util.function.IntConsumer put = v -> { if (box != null) box.color = v; else areas().get(i).color = v; };
         Setting<SettingColor> tmp = new ColorSetting.Builder()
             .name("area-color")
             .defaultValue(new SettingColor((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255))
-            .onChanged(c -> { areas().get(i).color = (c.r << 16) | (c.g << 8) | c.b; store(); })
+            .onChanged(c -> { put.accept((c.r << 16) | (c.g << 8) | c.b); store(); })
             .build();
         meteordevelopment.meteorclient.gui.screens.settings.ColorSettingScreen scr = new meteordevelopment.meteorclient.gui.screens.settings.ColorSettingScreen(panelTheme, tmp);
-        scr.action = () -> { areas().get(i).color = (tmp.get().r << 16) | (tmp.get().g << 8) | tmp.get().b; store(); };
+        scr.action = () -> { put.accept((tmp.get().r << 16) | (tmp.get().g << 8) | tmp.get().b); store(); };
         if (after != null) scr.onClosed(after);
         mc.gui.setScreen(scr);
     }
@@ -951,9 +968,16 @@ public class MineArea extends Module {
                 WButton ay = head.add(theme.button(b.anyY ? "Y: any" : "Y: box")).widget();
                 ay.tooltip = "Y: any = only X/Z count (full-height column). Y: box = the box's own Y range.";
                 ay.action = () -> { b.anyY = !b.anyY; store(); rebuild(); };
+                WButton bcol = head.add(theme.button(b.color != null ? "Colour: " + colorName(b.color) : "Colour: area's")).widget();
+                bcol.tooltip = "This box's own colour. Leave it on the area's colour to match the rest of the area.";
+                bcol.action = () -> openColorPicker(ai, bi, this::rebuild);
+                if (b.color != null) {
+                    WButton reset = head.add(theme.button("Use area's")).widget();
+                    reset.action = () -> { b.color = null; store(); rebuild(); };
+                }
                 WButton dup = head.add(theme.button("Duplicate")).widget();
                 dup.tooltip = "Copy this box (e.g. to make the next layer, then change its Y).";
-                dup.action = () -> { Box copy = new Box(b.c1, b.c2, b.anyY); copy.name = b.name; a.boxes.add(bi + 1, copy); store(); rebuild(); };
+                dup.action = () -> { Box copy = new Box(b.c1, b.c2, b.anyY); copy.name = b.name; copy.color = b.color; a.boxes.add(bi + 1, copy); store(); rebuild(); };
                 WMinus del = head.add(theme.minus()).widget();
                 del.action = () -> { deleteBox(ai, bi); rebuild(); };
                 t.row();
@@ -1100,12 +1124,13 @@ public class MineArea extends Module {
                 }
                 if (a.hidden) continue;
                 boolean isAimed = aimed != null && aimed[0] == i && aimed[1] == j;
-                SettingColor c = isAimed ? aimedBoxColor.get() : withAlpha(rgb, boxColor.get().a);
+                int brgb = b.color != null ? b.color : rgb; // a box's own colour beats its area's
+                SettingColor c = isAimed ? aimedBoxColor.get() : withAlpha(brgb, boxColor.get().a);
                 // Sides/bottom pulled in a hair, top lifted a hair above the surface: no flicker, and the top face stays visible.
                 AABB raw = b.aabb();
                 double off = faceOffset.get();
                 AABB bb = new AABB(raw.minX + off, raw.minY + off, raw.minZ + off, raw.maxX - off, raw.maxY + off, raw.maxZ - off);
-                SettingColor side = boundingBox.get() ? (isAimed ? fillColor.get() : withAlpha(rgb, fillColor.get().a)) : c;
+                SettingColor side = boundingBox.get() ? (isAimed ? fillColor.get() : withAlpha(brgb, fillColor.get().a)) : c;
                 if (boundingBox.get() && smartFaces.get()) {
                     if (hideWalls.get()) {
                         r.sideHorizontal(bb.minX, bb.minY, bb.minZ, bb.maxX, bb.maxZ, side, c, ShapeMode.Lines);
