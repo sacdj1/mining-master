@@ -224,6 +224,8 @@ public class MineArea extends Module {
     private static final class Box {
         BlockPos c1, c2;
         boolean anyY;
+        /** Optional place name for this box (shown on Discord RPC instead of the area name). */
+        String name = "";
 
         Box(BlockPos c1, BlockPos c2, boolean anyY) {
             this.c1 = c1;
@@ -261,6 +263,7 @@ public class MineArea extends Module {
 
         String text() {
             StringBuilder sb = new StringBuilder();
+            if (!name.isEmpty()) sb.append(name).append(" = ");
             if (c1 != null) sb.append(c1.getX()).append(' ').append(c1.getY()).append(' ').append(c1.getZ());
             if (c2 != null) sb.append(' ').append(c2.getX()).append(' ').append(c2.getY()).append(' ').append(c2.getZ());
             if (anyY) sb.append(" anyy");
@@ -312,7 +315,25 @@ public class MineArea extends Module {
         return s.replace(":", "").replace("|", "").trim();
     }
 
+    /** Box names can't hold the characters the storage format uses. */
+    private static String cleanBoxName(String s) {
+        return s.replace(":", "").replace("|", "").replace("=", "").trim();
+    }
+
+    /** "[Name = ]x y z x y z [anyy]" */
     private static Box parseBox(String s) {
+        String boxName = "";
+        int eq = s.indexOf('=');
+        if (eq >= 0) {
+            boxName = cleanBoxName(s.substring(0, eq));
+            s = s.substring(eq + 1);
+        }
+        Box made = parseBoxCoords(s);
+        made.name = boxName;
+        return made;
+    }
+
+    private static Box parseBoxCoords(String s) {
         List<Integer> v = new ArrayList<>();
         Matcher m = NUM.matcher(s);
         while (m.find() && v.size() < 6) v.add(Integer.parseInt(m.group()));
@@ -321,7 +342,7 @@ public class MineArea extends Module {
         return new Box(c1, c2, FLAG_ANYY.matcher(s).find());
     }
 
-    /** "Name: #RRGGBB rpc hidden off dim=x | x y z x y z [anyy] | ..." */
+    /** "Name: #RRGGBB rpc hidden off dim=x | [Box name = ]x y z x y z [anyy] | ..." */
     private static Area parseArea(String line) {
         int colon = line.indexOf(':');
         Area a = new Area(colon >= 0 ? line.substring(0, colon).trim() : "Area");
@@ -515,15 +536,19 @@ public class MineArea extends Module {
         return -1;
     }
 
-    /** Name of the live, named area this block is in (Mine Area on or off), RPC zones first, or null. */
+    /** Name of the box this block is in (or, if the box has no name, its area's), live areas only, RPC zones first, or null. */
     public static String boxNameAt(BlockPos pos) {
         MineArea ma = get();
         if (ma == null) return null;
         List<Area> list = ma.areas();
         for (int pass = 0; pass < 2; pass++) {
             for (Area a : list) {
-                if ((pass == 0) != a.rpc || a.name.isEmpty() || !ma.live(a)) continue;
-                for (Box b : a.boxes) if (b.contains(pos)) return a.name;
+                if ((pass == 0) != a.rpc || !ma.live(a)) continue;
+                for (Box b : a.boxes) {
+                    if (!b.contains(pos)) continue;
+                    if (!b.name.isEmpty()) return b.name;
+                    if (!a.name.isEmpty()) return a.name;
+                }
             }
         }
         return null;
@@ -928,9 +953,15 @@ public class MineArea extends Module {
                 ay.action = () -> { b.anyY = !b.anyY; store(); rebuild(); };
                 WButton dup = head.add(theme.button("Duplicate")).widget();
                 dup.tooltip = "Copy this box (e.g. to make the next layer, then change its Y).";
-                dup.action = () -> { a.boxes.add(bi + 1, new Box(b.c1, b.c2, b.anyY)); store(); rebuild(); };
+                dup.action = () -> { Box copy = new Box(b.c1, b.c2, b.anyY); copy.name = b.name; a.boxes.add(bi + 1, copy); store(); rebuild(); };
                 WMinus del = head.add(theme.minus()).widget();
                 del.action = () -> { deleteBox(ai, bi); rebuild(); };
+                t.row();
+
+                t.add(theme.label("  Name"));
+                WTextBox boxName = t.add(theme.textBox(b.name, a.name.isEmpty() ? "place name (optional)" : a.name)).expandX().widget();
+                boxName.tooltip = "Optional. Shown on Discord RPC while you're in this box, instead of the area's name.";
+                boxName.action = () -> { b.name = cleanBoxName(boxName.get()); store(); };
                 t.row();
 
                 cornerRow(t, b, 1);
