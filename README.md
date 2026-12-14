@@ -1,0 +1,60 @@
+# Mining Master
+
+A client-side addon for **[Asteroid](https://modrinth.com/mod/asteroid)**, made for the **Mining Masters** plot on DiamondFire (`mmnw.diamondfire.games`).
+
+> [!IMPORTANT]
+> **You need Asteroid installed.** Mining Master is an Asteroid addon and won't load without it.
+> Get Asteroid here: **https://modrinth.com/mod/asteroid**
+
+## Install
+
+1. Install [Fabric](https://fabricmc.net/use/) for **Minecraft 26.3**.
+2. Put these in your `mods` folder:
+   - [Asteroid](https://modrinth.com/mod/asteroid) (0.4.3)
+   - [Fabric API](https://modrinth.com/mod/fabric-api)
+   - `mining-master-1.0.0.jar` from the [Releases](https://github.com/sacdj1/mining-master/releases) page
+3. Start the game. Everything is in Asteroid's GUI under the **Mining Master** category.
+
+## What's in it
+
+**Modules** (category *Mining Master*)
+
+| Module | What it does |
+|---|---|
+| Item Info | Rarity, value, processing time, enchant, modifier and museum marks on items; rarity tints; processor progress bars. |
+| Layer Guard | Stops you breaking the floor under you (and optionally the ceiling) so you don't dig yourself into a hole. |
+| Line Guard | Only lets you break blocks in a straight tunnel ahead of you. |
+| Mine Area | Named boxes for your mining areas, with a HUD. |
+| Fall Preventer | Won't let you break a block that would drop you into a fall that kills you. |
+| Block Highlight | Highlights chosen blocks around you (`.block <block>`). |
+| Fancy Select | A nicer block selection outline. |
+| Clear Slots | Keeps marked slots empty (hover a slot, press Z to mark it). |
+| Auto Extract | Takes everything from a real loot chest when you open it. |
+| Grass Boots | Shows the 3x3 area your Grass Boots affect. |
+| Mention Ping | Sound, mark and desktop notification when someone says your name. |
+| Auto Join | Joins Mining Masters when the game opens. |
+| Discord RPC | Discord status: what you're doing, inventory worth, museum progress. |
+| Extras | Small helpers (e.g. getting out of a block you're stuck in). |
+
+It also adds options to Asteroid's own modules: Break Indicators follow DiamondFire's break bar, Freecam has collision, Auto Clicker gets hold-to-spam, and chat lines can be copied.
+
+**HUD elements:** item value, processor jobs, progression, museum, plus status lines for the guards.
+
+**Commands:** `.goal <item>` (the Progression HUD guides you to it), `.museum`, `.block`, `.keyconflicts`, `.snapshot`.
+
+## Building
+
+Asteroid isn't published to a Maven repository, so the build reads it from your local Maven repo. Install your `asteroid-0.4.3.jar` there first:
+
+```sh
+mvn install:install-file -Dfile=asteroid-0.4.3.jar -DgroupId=meteordevelopment \
+  -DartifactId=meteor-client -Dversion=asteroid-0.4.3-local -Dpackaging=jar
+```
+
+Then build with JDK 25:
+
+```sh
+./gradlew build
+```
+
+The jar ends up in `build/libs/`.

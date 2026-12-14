@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "package": "com.sacdj.reachthrough.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ClientCommonPacketListenerMixin",
+    "ClientPacketListenerMixin",
+    "BossHealthOverlayAccessor",
+    "MinecraftMixin",
+    "MultiPlayerGameModeMixin",
+    "LevelRendererMixin",
+    "AbstractContainerScreenAccessor",
+    "AbstractContainerScreenMixin",
+    "GuiGraphicsExtractorMixin",
+    "AsteroidModuleMixin",
+    "AsteroidModulesMixin",
+    "AsteroidCategoryControllerMixin",
+    "AsteroidModulesScreenMixin",
+    "AsteroidModuleArgumentMixin",
+    "AsteroidModulesCommandMixin",
+    "AsteroidRenderUtilsMixin",
+    "HudHotbarMixin",
+    "AsteroidBreakIndicatorsMixin",
+    "BreakIndicatorsInvoker",
+    "MouseHandlerMixin",
+    "ScreenClickMixin",
+    "AsteroidHudEditorMixin",
+    "AbstractSoundInstanceAccessor",
+    "ChatComponentAccessor",
+    "ChatScreenCopyMixin",
+    "DiscordIPCAccessor",
+    "DiscordIPCMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

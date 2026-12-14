@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "reachthrough",
+  "version": "${version}",
+  "name": "Mining Master (Asteroid)",
+  "description": "Asteroid addon for DiamondFire's Mining Masters plot: item info, HUDs, guards, museum and progression helpers.",
+  "authors": ["sacdj"],
+  "contact": { "sources": "https://github.com/sacdj1/mining-master", "issues": "https://github.com/sacdj1/mining-master/issues" },
+  "environment": "client",
+  "entrypoints": {
+    "meteor": ["com.sacdj.reachthrough.ReachThroughAddon"]
+  },
+  "custom": {
+    "asteroid:color": "230,120,40",
+    "modmenu": { "parent": { "id": "asteroid" } }
+  },
+  "mixins": ["reachthrough.mixins.json"],
+  "depends": {
+    "java": ">=${jdk_version}",
+    "minecraft": "${minecraft_version}",
+    "asteroid": "*"
+  }
+}

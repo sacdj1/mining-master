@@ -1,0 +1,37 @@
+# Mining Masters crafting recipes: output|count|3x3 grid (slots 11-13, 20-22, 29-31)|tier. name*N = N of an item.
+# Tier: T0 = base, T1 = wearing the brain hat. Learned in game from 'Viewing X Recipe' menus.
+Wood|1|Roots|Roots||Roots|Roots|||||T0
+String|1|Bundled Fibers|Raw Resin|Bundled Fibers|||||||T0
+Bundled Fibers|1|Grass|Grass||Grass|Grass|||||T0
+Stone Pickaxe|1|Stone Pick|String|Stone Pick|||||||T0
+Steel Pickaxe|1|Coal|Anthracite|Coal|Iron Ingot|Iron Pickaxe|Iron Ingot|Coal|Anthracite|Coal|T0
+Steel Ingot|1|Coal|Anthracite|Coal|Iron Ingot|Iron Ingot|Iron Ingot|Coal|Anthracite|Coal|T0
+Glue|1|Bone|Raw Resin|Bundled Fibers|Water Stone||||||T0
+Cobalt Pickaxe|1|Impure Cobalt|Glue|Impure Cobalt||Steel Pickaxe|||||T0
+Netherite Ingot|1||Netherite Scrap|Netherite Scrap|Netherite Scrap|Raw Resin|Gold Ingot|Gold Ingot|Gold Ingot||T0
+Netherite Mining Vest|1|Netherite Ingot||Netherite Ingot|Netherite Ingot|Mining Vest|Netherite Ingot|Water Orb|Fabric|Water Orb|T0
+Nether Circuit Board|1|Netherite Scrap|Nerve Cluster|Netherite Scrap|Bundled Fibers|Nerve Cluster|Bundled Fibers|Netherite Scrap|Nerve Cluster|Netherite Scrap|T0
+Dirt Shovel|1|Dirt|Citrine|Dirt|Citrine|Wooden Shovel|Citrine|Dirt|Citrine|Dirt|T0
+Snow Shovel|1|Compressed Snow|Snow Block|Compressed Snow|Compressed Snow|Wooden Shovel|Compressed Snow|Compressed Snow|Snow Block|Compressed Snow|T0
+Snowball Launcher|1|||Steel Ingot|Hypercompact Snow|Hypercompact Snow|Steel Ingot|Nether Circuit Board|Wood||T0
+Pumpkin Seeds|2|Pumpkin|||||||||T0
+Bag of Seeds|1|Fabric|Bundled Fibers|Fabric|Fabric|Clover Bag|Fabric|Fabric|Bundled Fibers|Fabric|T0
+Grass Boots|1||||Fabric|Mining Boots|Fabric|Bag of Seeds||Bag of Seeds|T0
+Snow Shield Talisman|1|Snow Chunk|Snow Block|Snow Chunk|Snow Block|Iron Ingot|Snow Block|Snow Chunk|Snow Block|Snow Chunk|T0
+Cinnabrick|1|Cinnamon Dust|Magma Gem|Cinnamon Dust|Cinnamon Dust|Brick|Cinnamon Dust|Cinnamon Dust|Magma Gem|Cinnamon Dust|T0
+Mining Talisman|1||Citrine||Water Gem|Iron Pickaxe|Water Gem||Citrine||T0
+Telekinesis Necklace|1|String|Cobalt Scrap|String|Cobalt Scrap|Iron Ingot|Cobalt Scrap||Cobalt Scrap||T0
+Small Backpack|1|Wood|String|Wood|Raw Resin||Raw Resin|Raw Resin|Raw Resin|Raw Resin|T0
+Big Brain|1|Silica|Crimson Grass|Silica|Raw Resin|Soul|Raw Resin|Fabric|Bone|Fabric|T0
+Crystallized Brain|1|Topaz|Mithril|Jade|Citrine|Big Brain|Sapphire|Ruby|Magnesium Ingot|Onyx|T0
+Neural Chip|1|Nether Circuit Board|Oblivium|Nether Circuit Board|Gold Block|Crystallized Brain|Gold Block|Nether Circuit Board|Oblivium|Nether Circuit Board|T0
+Netherite Aeroboots|1||||Netherite Ingot|Mining Boots|Netherite Ingot|Ectoplasm||Ectoplasm|T1
+Void Amalgam|1|Void Dust|Mercury|Void Dust|Magma Gem|Netherite Ingot|Magma Gem|Void Dust|Mercury|Void Dust|T1
+Molten Pickaxe|1|Magma Orb|Void Amalgam|Magma Orb||Netherite Pickaxe|||Ruby||T1
+Mithril|1||Mithril Shards||Mithril Shards|Void Amalgam|Mithril Shards||Mithril Shards||T1
+Mithril Pickaxe|1|Mithril|Glue|Mithril||Molten Pickaxe|||||T1
+Abyssalite Slicer|1|Impure Abyssalite|Refined Abyssalite|Impure Abyssalite|Mithril Pickaxe|Netherite Ingot|Cinnabrick||Netherite Ingot||T1
+Golden Clover Pin|1|Gold Block|Gold Block|Gold Block|Gold Block|Clover Pin|Gold Block|Gold Block|Gold Block|Gold Block|T1
+Mining Master Talisman|1||Mithril||Steel Plate|Mining Talisman|Steel Plate||Gold Block||T1
+RNG Necklace|1|String||String||RNG Trophy|||||T1
+Medium Backpack|1|Polished Stone|Cobalt Scrap|Polished Stone|Impure Cobalt|Small Backpack|Impure Cobalt|Polished Stone|Cobalt Scrap|Polished Stone|T1
