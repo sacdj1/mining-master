@@ -42,7 +42,7 @@ public class AutoJoin extends Module {
 
     private final Setting<Boolean> acceptPacks = sgGeneral.add(new BoolSetting.Builder()
         .name("auto-accept-resource-packs")
-        .description("Accept server resource pack prompts automatically (on any server, while this module is on). The server is saved as 'packs: enabled'.")
+        .description("Accept server resource pack prompts automatically, on any server. Works even while Auto Join itself is off. The server is saved as 'packs: enabled'.")
         .defaultValue(true)
         .build()
     );
@@ -104,7 +104,7 @@ public class AutoJoin extends Module {
     public static boolean autoAcceptPacks() {
         Modules modules = Modules.get();
         AutoJoin aj = modules == null ? null : modules.get(AutoJoin.class);
-        return aj != null && aj.isActive() && aj.acceptPacks.get();
+        return aj != null && aj.acceptPacks.get(); // on its own: doesn't need Auto Join to be on
     }
     private static int waited;
 
