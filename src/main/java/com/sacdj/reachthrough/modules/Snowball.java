@@ -16,7 +16,6 @@ import meteordevelopment.meteorclient.utils.entity.simulator.SimulationStep;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.BlockHitResult;
@@ -25,14 +24,11 @@ import org.joml.Vector3d;
 
 /**
  * Snowball: while you hold a snowball, shows where it would land and the area of snow blocks it makes there
- * (3x3 on Mining Masters). Uses Asteroid's projectile simulator (same flight as the real snowball).
+ * (a flat 3x3 on Mining Masters, centred on the block it hits, whichever face it hits). Uses Asteroid's projectile simulator (same flight as the real snowball).
  */
 public class Snowball extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgArea = settings.createGroup("Area");
-
-    public enum Plane { HitFace, Horizontal }
-    public enum Position { OnHitBlock, InFront }
 
     // General
 
@@ -65,20 +61,6 @@ public class Snowball extends Module {
         .defaultValue(3)
         .range(1, 9)
         .sliderRange(1, 7)
-        .build()
-    );
-
-    private final Setting<Plane> plane = sgArea.add(new EnumSetting.Builder<Plane>()
-        .name("plane")
-        .description("Horizontal = always a flat layer (what Mining Masters snowballs make). HitFace = lies on the face it hits, so a wall hit gives an upright square.")
-        .defaultValue(Plane.Horizontal)
-        .build()
-    );
-
-    private final Setting<Position> position = sgArea.add(new EnumSetting.Builder<Position>()
-        .name("position")
-        .description("OnHitBlock = centred on the block the snowball hits. InFront = one block out from the face it hits (where new blocks would be placed).")
-        .defaultValue(Position.OnHitBlock)
         .build()
     );
 
@@ -146,18 +128,12 @@ public class Snowball extends Module {
         }
         if (hit == null) return;
 
-        Direction face = hit.getDirection();
-        BlockPos center = position.get() == Position.InFront ? hit.getBlockPos().relative(face) : hit.getBlockPos();
-        Direction.Axis normal = plane.get() == Plane.Horizontal ? Direction.Axis.Y : face.getAxis();
+        // Whichever face it hits, the block it hits is the middle of a flat layer at that block's height.
+        BlockPos center = hit.getBlockPos();
         int half = (size.get() - 1) / 2, extra = (size.get() - 1) % 2; // even sizes lean to the positive side
         for (int a = -half; a <= half + extra; a++) {
             for (int b = -half; b <= half + extra; b++) {
-                BlockPos p = switch (normal) {
-                    case X -> center.offset(0, a, b);
-                    case Y -> center.offset(a, 0, b);
-                    case Z -> center.offset(a, b, 0);
-                };
-                r.box(p, sideColor.get(), lineColor.get(), shapeMode.get(), 0);
+                r.box(center.offset(a, 0, b), sideColor.get(), lineColor.get(), shapeMode.get(), 0);
             }
         }
         r.box(center, sideColor.get(), centerColor.get(), ShapeMode.Lines, 0);
