@@ -76,7 +76,7 @@ public class MineArea extends Module {
     private final Setting<Keybind> newAreaKey = sgGeneral.add(new KeybindSetting.Builder()
         .name("new-area-key")
         .description("Start a new area and make it the target, so the next mark-key boxes go into it.")
-        .defaultValue(Keybind.none())
+        .defaultValue(Keybind.fromKey(com.mojang.blaze3d.platform.InputConstants.KEY_J))
         .action(this::newAreaFromKey)
         .build()
     );
@@ -100,6 +100,9 @@ public class MineArea extends Module {
     private final Setting<List<String>> areasSetting = sgGeneral.add(new StringListSetting.Builder()
         .name("areas")
         .description("Raw storage, one area per line. Use the panel instead.")
+        // Ships with the Mining Masters mine: the dirt layers and the top.
+        .defaultValue(new ArrayList<>(List.of(
+            "Mine Area: #78FF78 | dirt = 5254015 199 5243514 5254063 185 5243476 | 5254074 139 5243465 5254004 84 5243525 | top = 5254015 200 5243514 5254063 201 5243476 | 5254011 140 5243472 5254067 184 5243518")))
         .visible(() -> false)
         .build()
     );
@@ -138,7 +141,7 @@ public class MineArea extends Module {
     private final Setting<Boolean> boundingBox = sgRender.add(new BoolSetting.Builder()
         .name("display-as-bounding-box")
         .description("Draw boxes as solid see-through volumes (filled sides + edges) instead of just outlines.")
-        .defaultValue(false)
+        .defaultValue(true)
         .visible(render::get)
         .build()
     );

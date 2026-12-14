@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * in mining-master/ remembers it, so turning it off later sticks.
  */
 public final class DefaultOn {
-    private static final String[] MODULES = {"discord-rpc"};
+    private static final String[] MODULES = {"discord-rpc", "mine-area"};
     private static boolean done;
 
     private DefaultOn() {}
