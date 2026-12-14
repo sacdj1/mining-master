@@ -16,8 +16,8 @@ import java.util.Properties;
 
 /**
  * .dev shows/hides the dev category (Mining Master Dev: debugging tools). While hidden, its modules are gone
- * from the GUI, search, module commands and suggestions, and can't be switched on. Asteroid's Nametags is
- * always hidden like that. Saved in
+ * from the GUI, search, module commands and suggestions, and can't be switched on. Asteroid's Nametags and
+ * Tracers are always hidden like that. Saved in
  * mining-master/locks.properties.
  */
 public final class Locks {
@@ -31,8 +31,9 @@ public final class Locks {
 
     public static boolean isLocked(Module m) {
         if (m == null) return false;
-        // Not in this build: Nametags shows players' names (and gear) through walls.
-        if (m instanceof meteordevelopment.meteorclient.systems.modules.render.Nametags) return true;
+        // Not in this build: Nametags and Tracers show where players (and mobs) are through walls.
+        if (m instanceof meteordevelopment.meteorclient.systems.modules.render.Nametags
+            || m instanceof meteordevelopment.meteorclient.systems.modules.render.Tracers) return true;
         load();
         return !dev && m.category == ReachThroughAddon.DEV_CATEGORY;
     }
