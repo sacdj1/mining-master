@@ -29,7 +29,6 @@ import java.util.regex.PatternSyntaxException;
  */
 public class ClearSlots extends Module {
     public enum MoveTo { InventoryFirst, HotbarFirst, InventoryOnly, HotbarOnly }
-    public enum Mode { Always, OnKeypress }
     public enum MarkDisplay { Off, InMenus, Always }
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
@@ -37,18 +36,10 @@ public class ClearSlots extends Module {
     private final SettingGroup sgHold = settings.createGroup("Hold On To Anyway");
     private final SettingGroup sgMarks = settings.createGroup("Marking");
 
-    private final Setting<Mode> mode = sgGeneral.add(new EnumSetting.Builder<Mode>()
-        .name("mode")
-        .description("Always = keep the marked slots empty all the time. OnKeypress = empty them once each time you press clear-key.")
-        .defaultValue(Mode.Always)
-        .build()
-    );
-
     private final Setting<Keybind> clearKey = sgGeneral.add(new KeybindSetting.Builder()
         .name("clear-key")
-        .description("OnKeypress: press to empty the marked slots (works with your inventory open too).")
-        .defaultValue(Keybind.none())
-        .visible(() -> mode.get() == Mode.OnKeypress)
+        .description("Press to empty the marked slots once (works with your inventory open too).")
+        .defaultValue(Keybind.fromKey(com.mojang.blaze3d.platform.InputConstants.KEY_X))
         .build()
     );
 
@@ -223,9 +214,9 @@ public class ClearSlots extends Module {
     private void onTick(TickEvent.Post event) {
         if (mc.player == null || mc.gameMode == null) return;
         boolean down = clearKeyDown();
-        if (down && !keyWasDown && mode.get() == Mode.OnKeypress) pass = true;
+        if (down && !keyWasDown) pass = true;
         keyWasDown = down;
-        if (mode.get() == Mode.OnKeypress && !pass) return;
+        if (!pass) return; // only ever on a key press, never on its own
         if (wait > 0) { wait--; return; }
         var screen = mc.gui.screen();
         if (screen != null && !(inInventory.get() && screen instanceof InventoryScreen)) return;

@@ -23,7 +23,6 @@ import java.util.TreeSet;
  * belong to another player entity never are.
  */
 public final class BreakIndicatorsNoEsp {
-    private static Setting<Boolean> onlySelf;
     private static Setting<Boolean> onTop;
     private static Setting<Source> source;
     /** Where the drawn progress of the block you are mining comes from. */
@@ -46,12 +45,6 @@ public final class BreakIndicatorsNoEsp {
         BreakIndicators bi = Modules.get().get(BreakIndicators.class);
         if (bi == null) return;
         module = bi;
-        onlySelf = bi.settings.getDefaultGroup().add(new BoolSetting.Builder()
-            .name("only-self")
-            .description("Only show blocks you are breaking, not blocks other players are breaking. (On servers with their own breaking, like DiamondFire, a break counts as yours when it lands on the block you are attacking.)")
-            .defaultValue(true)
-            .build()
-        );
         onTop = bi.settings.getDefaultGroup().add(new BoolSetting.Builder()
             .name("on-top")
             .description("Draw the break boxes after every other box (Block Highlight, Mine Area, Line Guard...), so they are never painted over.")
@@ -82,8 +75,9 @@ public final class BreakIndicatorsNoEsp {
         return onTop != null && onTop.get();
     }
 
+    /** Only your own breaking is ever shown (never other players'), whichever progress-source is used. */
     public static boolean on() {
-        return onlySelf != null && onlySelf.get();
+        return true;
     }
 
     public static void hit(BlockPos pos) {

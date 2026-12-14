@@ -29,7 +29,8 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Auto Extract: when you open a chest yourself, everything not blacklisted moves into your inventory. Nothing else:
+ * Auto Extract: in a chest you opened yourself, press extract-key and everything not blacklisted moves into your
+ * inventory, one stack at a time at a human pace. Never on its own, and nothing else:
  * only the menu that opens right after you right-click a listed block, only chest/barrel/shulker-style menus, never
  * menus with GUI filler panes or a skipped title (small-caps titles included).
  */
@@ -44,12 +45,19 @@ public class AutoExtract extends Module {
         .build()
     );
 
+    private final Setting<meteordevelopment.meteorclient.utils.misc.Keybind> extractKey = sgGeneral.add(new meteordevelopment.meteorclient.settings.KeybindSetting.Builder()
+        .name("extract-key")
+        .description("Press it with a chest open to take everything (that isn't blacklisted).")
+        .defaultValue(meteordevelopment.meteorclient.utils.misc.Keybind.fromKey(com.mojang.blaze3d.platform.InputConstants.KEY_R))
+        .build()
+    );
+
     private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
         .name("delay-ticks")
-        .description("Ticks between taking stacks. 0 = everything at once.")
-        .defaultValue(1)
-        .range(0, 20)
-        .sliderRange(0, 10)
+        .description("About this many ticks between stacks (it varies a little, like clicking by hand). At least 2.")
+        .defaultValue(3)
+        .range(2, 20)
+        .sliderRange(2, 10)
         .build()
     );
 
@@ -85,9 +93,17 @@ public class AutoExtract extends Module {
     private boolean aimedAtLootBlock, candidate;
     private int openTicks;
     private int wait, failStreak;
+    private boolean started, keyWasDown;
+    private final java.util.Random rng = new java.util.Random();
+
+    private boolean extractKeyDown() {
+        meteordevelopment.meteorclient.utils.misc.Keybind k = extractKey.get();
+        if (!k.isSet()) return false;
+        return k.isKey() ? com.mojang.blaze3d.platform.InputConstants.isKeyDown(k.getValue()) : k.isPressed();
+    }
 
     public AutoExtract() {
-        super(ReachThroughAddon.CATEGORY, "auto-extract", "When you open a chest, takes everything that isn't blacklisted.");
+        super(ReachThroughAddon.CATEGORY, "auto-extract", "Press extract-key in a chest to take everything that isn't blacklisted.");
     }
 
     @Override
@@ -115,7 +131,11 @@ public class AutoExtract extends Module {
             looting = null;
             wait = 0;
             failStreak = 0;
+            started = false;
         }
+        boolean down = extractKeyDown();
+        boolean pressed = down && !keyWasDown;
+        keyWasDown = down;
         if (looting != scr) {
             // Give the server a few ticks to fill it, then check it's a real container, not a GUI.
             if (!candidate || ++openTicks < 3) return;
@@ -123,6 +143,8 @@ public class AutoExtract extends Module {
             if (!LootGuard.isLootContainer(scr, skipTitles.get())) return;
             looting = scr;
         }
+        if (pressed) started = true;
+        if (!started) return;
 
         if (wait > 0) { wait--; return; }
         var pinv = mc.player.getInventory();
@@ -134,14 +156,14 @@ public class AutoExtract extends Module {
                 next = sl;
                 break;
             }
-            if (next == null || failStreak >= 3) { looting = null; return; }
+            if (next == null || failStreak >= 3) { started = false; failStreak = 0; return; }
             ItemStack before = next.getItem().copy();
             mc.gameMode.handleContainerInput(id, next.index, 0, ContainerInput.QUICK_MOVE, mc.player);
             ItemStack after = next.getItem();
             if (!after.isEmpty() && ItemStack.isSameItemSameComponents(before, after) && after.getCount() == before.getCount()) failStreak++;
             else failStreak = 0;
-        } while (delay.get() == 0);
-        wait = delay.get() - 1;
+        } while (false);
+        wait = Math.max(1, delay.get() - 1 + rng.nextInt(3) - 1);
     }
 
     private boolean wanted(ItemStack st) {

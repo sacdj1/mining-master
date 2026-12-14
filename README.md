@@ -28,15 +28,15 @@ A client-side addon for **[Asteroid](https://modrinth.com/mod/asteroid)**, made 
 | Fall Preventer | Won't let you break a block that would drop you into a fall that kills you. |
 | Block Highlight | Highlights chosen blocks around you (`.block <block>`). |
 | Fancy Select | A nicer block selection outline. |
-| Clear Slots | Keeps marked slots empty (hover a slot, press Z to mark it). |
-| Auto Extract | Takes everything from a real loot chest when you open it. |
+| Clear Slots | Press X to empty your marked slots (hover a slot, press Z to mark it). |
+| Auto Extract | Press R in a loot chest to take everything, one stack at a time. |
 | Grass Boots | Shows the 3x3 area your Grass Boots affect. |
 | Mention Ping | Sound, mark and desktop notification when someone says your name. |
 | Auto Join | Joins Mining Masters when the game opens. |
 | Discord RPC | Discord status: what you're doing, inventory worth, museum progress. |
 | Extras | Small helpers (e.g. getting out of a block you're stuck in). |
 
-It also adds options to Asteroid's own modules: Break Indicators follow DiamondFire's break bar, Freecam has collision, Auto Clicker gets hold-to-spam, and chat lines can be copied.
+It also adds options to Asteroid's own modules: Break Indicators follow DiamondFire's break bar, Freecam has collision, Auto Clicker only clicks while you hold the button, at a human pace (up to 10 a second), and chat lines can be copied.
 
 **HUD elements:** item value, processor jobs, progression, museum, plus status lines for the guards.
 
