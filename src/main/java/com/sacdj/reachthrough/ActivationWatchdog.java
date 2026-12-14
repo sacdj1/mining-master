@@ -38,6 +38,7 @@ public class ActivationWatchdog {
         keysFree(); // records when a screen was last open
         BreakIndicatorsNoEsp.tick();
         GuiColors.install();
+        InventoryTweaksLimits.tick();
         Recipes.tick();
         MuseumProgress.tick();
         com.sacdj.reachthrough.commands.KeyConflictsCommand.tick();

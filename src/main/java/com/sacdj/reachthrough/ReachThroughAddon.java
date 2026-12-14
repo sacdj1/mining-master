@@ -48,6 +48,7 @@ public class ReachThroughAddon extends MeteorAddon {
         ChatCopy.install();
         GuiColors.install();
         AsteroidDefaults.install();
+        InventoryTweaksLimits.install();
     }
 
     @Override
