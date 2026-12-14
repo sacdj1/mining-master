@@ -28,6 +28,7 @@ import java.util.List;
  */
 public final class FreecamCollision {
     private static Setting<Boolean> collision;
+    private static Setting<WallMode> wallMode;
     private static Setting<Double> size;
     private static Setting<Keybind> bypassKey;
     private static Setting<BypassMode> bypassMode;
@@ -40,6 +41,8 @@ public final class FreecamCollision {
     }
 
     public enum BypassMode { Hold, Toggle }
+    /** Collision: walls stop the camera. Suffocate: the camera goes anywhere, but inside a block the screen shows only that block (like suffocating). */
+    public enum WallMode { Collision, Suffocate }
 
     private FreecamCollision() {}
 
@@ -47,9 +50,15 @@ public final class FreecamCollision {
         Freecam fc = Modules.get().get(Freecam.class);
         if (fc == null) return;
         SettingGroup g = fc.settings.createGroup("Collision");
+        wallMode = g.add(new EnumSetting.Builder<WallMode>()
+            .name("wall-mode")
+            .description("Collision: the camera stops at walls. Suffocate: the camera flies through anything, but while it's inside a block your whole screen shows that block's texture, like when you suffocate, so you can't see through walls.")
+            .defaultValue(WallMode.Collision)
+            .build()
+        );
         collision = g.add(new BoolSetting.Builder()
             .name("collision")
-            .description("Freecam can't fly through blocks: it stops at walls and slides along them, like walking. (Starting inside a block still lets you fly out.) Always on in the public build - it can't be switched off or bypassed there.")
+            .description("Collision wall-mode: Freecam can't fly through blocks: it stops at walls and slides along them, like walking. (Starting inside a block still lets you fly out.) Always on in the public build - it can't be switched off or bypassed there.")
             .defaultValue(true)
             .build()
         );
@@ -94,6 +103,29 @@ public final class FreecamCollision {
         MeteorClient.EVENT_BUS.subscribe(new FreecamCollision.Listener());
     }
 
+    /** True while Freecam is on in Suffocate mode (the camera's block covers the screen). */
+    public static boolean suffocating() {
+        if (wallMode == null || wallMode.get() != WallMode.Suffocate) return false;
+        Freecam fc = Modules.get().get(Freecam.class);
+        return fc != null && fc.isActive();
+    }
+
+    /** The block the camera is inside (anything solid within the camera's near-plane radius), or null. */
+    public static net.minecraft.world.level.block.state.BlockState blockAtCamera() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return null;
+        Vec3 cam = mc.gameRenderer.mainCamera().position();
+        AABB near = new AABB(cam.x - 0.1, cam.y - 0.1, cam.z - 0.1, cam.x + 0.1, cam.y + 0.1, cam.z + 0.1);
+        for (net.minecraft.core.BlockPos p : net.minecraft.core.BlockPos.betweenClosed(
+                net.minecraft.core.BlockPos.containing(near.minX, near.minY, near.minZ),
+                net.minecraft.core.BlockPos.containing(near.maxX, near.maxY, near.maxZ))) {
+            net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(p);
+            // Same test vanilla uses for the player's own suffocation overlay.
+            if (st.getRenderShape() != net.minecraft.world.level.block.RenderShape.INVISIBLE && st.isViewBlocking(mc.level, p, near)) return st;
+        }
+        return null;
+    }
+
     public static final class Listener {
         @EventHandler(priority = EventPriority.LOWEST) // after Freecam's own tick has moved the camera
         private void onTick(TickEvent.Post event) {
@@ -102,6 +134,7 @@ public final class FreecamCollision {
             Freecam fc = Modules.get().get(Freecam.class);
             boolean forced = forced();
             if (forced && !collision.get()) collision.set(true); // public build: can't be switched off
+            if (wallMode.get() == WallMode.Suffocate) return; // no collision: the screen is covered inside blocks instead
             if (!collision.get()) return;
             if (fc == null || !fc.isActive()) {
                 if (!keepToggle.get()) bypassToggled = false;

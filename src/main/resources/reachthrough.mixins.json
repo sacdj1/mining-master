@@ -29,7 +29,8 @@
     "ChatComponentAccessor",
     "ChatScreenCopyMixin",
     "DiscordIPCAccessor",
-    "DiscordIPCMixin"
+    "DiscordIPCMixin",
+    "LevelExtractorMixin"
   ],
   "injectors": {
     "defaultRequire": 1
