@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Auto Extract: in a chest you opened yourself, press extract-key and everything not blacklisted moves into your
+ * Extract Key: in a chest you opened yourself, press the key and everything not blacklisted moves into your
  * inventory, one stack at a time at a human pace. Never on its own, and nothing else:
  * only the menu that opens right after you right-click a listed block, only chest/barrel/shulker-style menus, never
  * menus with GUI filler panes or a skipped title (small-caps titles included).
@@ -46,7 +46,7 @@ public class AutoExtract extends Module {
     );
 
     private final Setting<meteordevelopment.meteorclient.utils.misc.Keybind> extractKey = sgGeneral.add(new meteordevelopment.meteorclient.settings.KeybindSetting.Builder()
-        .name("extract-key")
+        .name("key")
         .description("Press it with a chest open to take everything (that isn't blacklisted).")
         .defaultValue(meteordevelopment.meteorclient.utils.misc.Keybind.fromKey(com.mojang.blaze3d.platform.InputConstants.KEY_R))
         .build()
@@ -103,7 +103,8 @@ public class AutoExtract extends Module {
     }
 
     public AutoExtract() {
-        super(ReachThroughAddon.CATEGORY, "auto-extract", "Press extract-key in a chest to take everything that isn't blacklisted. Only on the Mining Masters plot.");
+        super(ReachThroughAddon.CATEGORY, "extract-key", "Press the key in a chest to take everything that isn't blacklisted. Only on the Mining Masters plot.",
+            "auto-extract"); // its old name, still found by search
     }
 
     @Override

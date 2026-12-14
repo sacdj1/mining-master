@@ -29,7 +29,7 @@ A client-side addon for **[Asteroid](https://modrinth.com/mod/asteroid)**, made 
 | Block Highlight | Highlights chosen blocks around you (`.block <block>`). |
 | Fancy Select | A nicer block selection outline. |
 | Clear Slots | Press X to empty your marked slots (hover a slot, press Z to mark it). |
-| Auto Extract | Press R in a loot chest to take everything, one stack at a time. Mining Masters plot only. |
+| Extract Key | Press R in a loot chest to take everything, one stack at a time. Mining Masters plot only. |
 | Snowball | While you hold a snowball, shows where it lands and the 3x3 of snow it makes. Plot only. |
 | Grass Boots | Shows the 3x3 area your Grass Boots affect. |
 | Mention Ping | Sound, mark and desktop notification when someone says your name. |
