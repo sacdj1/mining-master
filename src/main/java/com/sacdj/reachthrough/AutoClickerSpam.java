@@ -13,8 +13,9 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.Minecraft;
 
 /**
- * Adds "hold to spam" to Asteroid's Auto Clicker: while you physically hold left / right click, it clicks
- * every N ticks. Let go and it stops. Turning one on sets that side's own mode to Disabled so they don't fight.
+ * Auto Clicker only clicks while you hold the button: hold left / right click and it clicks every N ticks,
+ * let go and it stops. Asteroid's own always-clicking modes are removed (their settings are taken out and
+ * kept on Disabled).
  */
 public final class AutoClickerSpam {
     private static AutoClicker module;
@@ -28,12 +29,18 @@ public final class AutoClickerSpam {
         AutoClicker ac = Modules.get().get(AutoClicker.class);
         if (ac == null) return;
         module = ac;
+        // Take out the built-in click modes: this Auto Clicker never clicks on its own.
+        java.util.Iterator<Setting<?>> it = ac.settings.getDefaultGroup().iterator();
+        while (it.hasNext()) {
+            String n = it.next().name;
+            if (n.equals("mode-left") || n.equals("mode-right") || n.equals("delay-left") || n.equals("delay-right")) it.remove();
+        }
+        forceModesOff();
         SettingGroup g = ac.settings.createGroup("Hold To Spam");
         left = g.add(new BoolSetting.Builder()
             .name("hold-to-spam-left")
-            .description("While you hold left click, click again every spam-delay-left ticks. Sets mode-left to Disabled.")
-            .defaultValue(false)
-            .onChanged(v -> { if (v) disableMode("mode-left"); })
+            .description("While you hold left click, click again every spam-delay-left ticks.")
+            .defaultValue(true)
             .build());
         leftDelay = g.add(new IntSetting.Builder()
             .name("spam-delay-left")
@@ -45,9 +52,8 @@ public final class AutoClickerSpam {
             .build());
         right = g.add(new BoolSetting.Builder()
             .name("hold-to-spam-right")
-            .description("While you hold right click, click again every spam-delay-right ticks. Sets mode-right to Disabled.")
-            .defaultValue(false)
-            .onChanged(v -> { if (v) disableMode("mode-right"); })
+            .description("While you hold right click, click again every spam-delay-right ticks.")
+            .defaultValue(true)
             .build());
         rightDelay = g.add(new IntSetting.Builder()
             .name("spam-delay-right")
@@ -60,17 +66,27 @@ public final class AutoClickerSpam {
         MeteorClient.EVENT_BUS.subscribe(new Listener());
     }
 
+    /** Keeps Asteroid's own modes on Disabled (the setting objects still exist after being taken out of the GUI). */
     @SuppressWarnings("unchecked")
-    private static void disableMode(String name) {
-        Setting<?> s = module.settings.get(name);
-        if (s != null && s.get() instanceof AutoClicker.Mode) ((Setting<AutoClicker.Mode>) s).set(AutoClicker.Mode.Disabled);
+    private static void forceModesOff() {
+        try {
+            for (String f : new String[] {"leftClickMode", "rightClickMode"}) {
+                java.lang.reflect.Field field = AutoClicker.class.getDeclaredField(f);
+                field.setAccessible(true);
+                Setting<AutoClicker.Mode> s = (Setting<AutoClicker.Mode>) field.get(module);
+                if (s.get() != AutoClicker.Mode.Disabled) s.set(AutoClicker.Mode.Disabled);
+            }
+        } catch (ReflectiveOperationException ignored) {
+        }
     }
 
     public static final class Listener {
         @EventHandler
         private void onTick(TickEvent.Post e) {
             Minecraft mc = Minecraft.getInstance();
-            if (module == null || !module.isActive() || mc.player == null) { leftTimer = rightTimer = 0; return; }
+            if (module == null) return;
+            forceModesOff();
+            if (!module.isActive() || mc.player == null) { leftTimer = rightTimer = 0; return; }
             Setting<?> inScreens = module.settings.get("while-in-screens");
             if (mc.gui.screen() != null && !(inScreens != null && Boolean.TRUE.equals(inScreens.get()))) { leftTimer = rightTimer = 0; return; }
             if (left.get() && mc.mouseHandler.isLeftPressed()) {
