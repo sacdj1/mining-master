@@ -13,7 +13,7 @@ import java.util.List;
 /** .horn = the songs in mining-master/songs/ and the angle line;  .horn play <file>;  .horn stop. */
 public class HornCommand extends Command {
     public HornCommand() {
-        super("horn", "Horn Player: list songs, .horn play <file>, .horn stop, .horn folder (open the songs folder), .horn band add/remove <name> (play together).");
+        super("horn", "Goat Horn Player: list songs, .horn play <file>, .horn stop, .horn folder (open the songs folder), .horn band add/remove <name> (play together).");
     }
 
     private static HornPlayer module() { return Modules.get().get(HornPlayer.class); }

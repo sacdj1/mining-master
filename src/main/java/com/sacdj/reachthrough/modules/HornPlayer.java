@@ -274,7 +274,8 @@ public class HornPlayer extends Module {
     private long startedAt, shift;
 
     public HornPlayer() {
-        super(ReachThroughAddon.CATEGORY, "horn-player", "Plays songs on DiamondFire instruments like the Goat Horn: each note at its exact look angle. Notes, .txt or Note Block Studio .nbs files.", "instrument", "goat-horn", "noteblock");
+        super(ReachThroughAddon.CATEGORY, "horn-player", "Plays songs on DiamondFire instruments like the Goat Horn: each note at its exact look angle. Notes, .txt or Note Block Studio .nbs files.", "instrument", "goat-horn", "goat-horn-player", "noteblock");
+        title = "Goat Horn Player";
     }
 
     @Override
