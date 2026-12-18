@@ -105,13 +105,13 @@ public class HornPlayer extends Module {
 
     private final Setting<String> notes = sgSong.add(new StringSetting.Builder()
         .name("notes")
-        .description("Notes split by spaces: 0-24 (12 = F#4) or names like F#4, Bb3, C5, with - for a rest. One per step-ms.")
+        .description("Notes split by spaces: 0-24 (12 = F#4) or names like F#4, Bb3, C5; - is a rest; E4*2 lasts two beats. One beat = step-ms.")
         .defaultValue("F#4 G#4 A#4 B4 C#5 D#5 F5 F#5")
         .build());
 
     private final Setting<Integer> stepMs = sgSong.add(new IntSetting.Builder()
         .name("step-ms")
-        .description("Time per note in the notes setting and .txt files.")
+        .description("Time per beat in the notes setting and .txt files (a .txt can set its own with a line \"@step 400\").")
         .defaultValue(400)
         .range(50, 5000)
         .sliderRange(100, 2000)
@@ -169,6 +169,36 @@ public class HornPlayer extends Module {
         .defaultValue(false)
         .build());
 
+    private final SettingGroup sgBand = settings.createGroup("Play Together");
+
+    private final Setting<List<String>> band = sgBand.add(new meteordevelopment.meteorclient.settings.StringListSetting.Builder()
+        .name("band")
+        .description("Players you play songs with (.horn band add <name>). When you start a song they get a private message and start it with you, each on the instrument they chose for that song. Only these players can start a song for you. Everyone needs the song file themselves.")
+        .defaultValue(List.of())
+        .build());
+
+    private final Setting<Integer> countIn = sgBand.add(new IntSetting.Builder()
+        .name("count-in-ms")
+        .description("When you start a song for the band: how long everyone waits before the first note (time for the message to arrive).")
+        .defaultValue(3000)
+        .range(1000, 15000)
+        .sliderRange(1000, 8000)
+        .build());
+
+    private final Setting<Integer> clockOffset = sgBand.add(new IntSetting.Builder()
+        .name("clock-offset-ms")
+        .description("Starts you this much later (or earlier, below 0) than the band, if your computer's clock is a little off from theirs.")
+        .defaultValue(0)
+        .range(-5000, 5000)
+        .sliderRange(-1000, 1000)
+        .build());
+
+    private final Setting<Boolean> acceptBand = sgBand.add(new BoolSetting.Builder()
+        .name("accept-band-starts")
+        .description("Let the players in your band start and stop songs for you. Off: you only ever play what you start.")
+        .defaultValue(true)
+        .build());
+
     private static final Path DIR = FabricLoader.getInstance().getGameDir().resolve("mining-master");
     private static final Path LEARNED = DIR.resolve("horn-notes.txt");
     public static final Path SONGS = DIR.resolve("songs");
@@ -185,9 +215,11 @@ public class HornPlayer extends Module {
     private boolean loaded;
     private double slope = SLOPE0, intercept = INTERCEPT0;
 
-    private float pendingAngle;
-    private long pendingAt;
-    private boolean pending, ourClick;
+    /** Clicks still waiting for their sound, oldest first: the server's answer can come after the next click. */
+    private record Click(float angle, long at) {}
+    private final java.util.ArrayDeque<Click> clicks = new java.util.ArrayDeque<>();
+    private float ourAngle;
+    private boolean ourClick;
     private long lastClick;
 
     private boolean playing;
@@ -203,12 +235,99 @@ public class HornPlayer extends Module {
     @Override
     public void onActivate() {
         load();
-        playing = pending = false;
+        playing = false;
+        clicks.clear();
     }
 
     @Override
     public void onDeactivate() {
-        playing = pending = false;
+        playing = false;
+        clicks.clear();
+    }
+
+    // ---- the panel in the module's settings ----
+
+    private meteordevelopment.meteorclient.gui.widgets.containers.WVerticalList panel;
+    private meteordevelopment.meteorclient.gui.GuiTheme panelTheme;
+
+    @Override
+    public meteordevelopment.meteorclient.gui.widgets.WWidget getWidget(meteordevelopment.meteorclient.gui.GuiTheme theme) {
+        panelTheme = theme;
+        panel = theme.verticalList();
+        fillPanel();
+        return panel;
+    }
+
+    private void refreshPanel() {
+        if (panel == null) return;
+        panel.clear();
+        fillPanel();
+    }
+
+    private void fillPanel() {
+        var theme = panelTheme;
+        var top = panel.add(theme.horizontalList()).widget();
+        var open = top.add(theme.button("Open songs folder")).widget();
+        open.tooltip = "mining-master/songs/ in your game folder. Put Note Block Studio .nbs files (or .txt note lists) there.";
+        open.action = HornPlayer::openSongsFolder;
+        top.add(theme.button("Refresh")).widget().action = this::refreshPanel;
+        if (playing) top.add(theme.button("Stop")).widget().action = () -> { togglePlay(); refreshPanel(); };
+
+        List<String> files = songFiles();
+        if (files.isEmpty()) {
+            panel.add(theme.label("No songs yet: open the songs folder and put .nbs files in it (download them yourself, e.g. made in Note Block Studio).", 480));
+        }
+        var table = panel.add(theme.table()).expandX().widget();
+        for (String f : files) {
+            String label = f;
+            Nbs nbs = null;
+            if (f.endsWith(".nbs")) {
+                try {
+                    nbs = parseNbs(Files.readAllBytes(SONGS.resolve(f)));
+                    if (!nbs.title().isBlank()) label = nbs.title().strip() + "  (" + f + ")";
+                } catch (IOException | RuntimeException ex) {
+                    label = f + "  (can't read it)";
+                }
+            }
+            table.add(theme.label(label)).expandCellX();
+            if (nbs != null) {
+                // which instrument this song follows: the horn plays one note at a time
+                List<int[]> insts = instruments(nbs);
+                List<String> names = new ArrayList<>();
+                List<Integer> ids = new ArrayList<>();
+                names.add("Auto: " + instrumentName(autoInstrument(nbs)));
+                ids.add(AUTO);
+                for (int[] i : insts) { names.add(instrumentName(i[0]) + " · " + i[1] + " notes"); ids.add(i[0]); }
+                names.add("All instruments");
+                ids.add(ALL);
+                int cur = Math.max(0, ids.indexOf(choice(f)));
+                var dd = table.add(theme.dropdown(names.toArray(new String[0]), names.get(cur))).widget();
+                dd.tooltip = "The instrument part you play in this song. Everyone in a band can pick a different one.";
+                dd.action = () -> setChoice(f, ids.get(names.indexOf(dd.get())));
+            } else {
+                table.add(theme.label(""));
+            }
+            var play = table.add(theme.button("Play")).widget();
+            play.tooltip = band.get().isEmpty() ? "Play it now (hold your instrument)." : "Play it with your band (" + String.join(", ", band.get()) + ").";
+            play.action = () -> { playFile(f); refreshPanel(); };
+            table.row();
+        }
+        panel.add(theme.label(band.get().isEmpty()
+            ? "Play together: add players with .horn band add <name> (they add you too). Everyone needs the same song file."
+            : "Band: " + String.join(", ", band.get()) + "  (.horn band add / remove <name>)", 480));
+    }
+
+    /** Opens mining-master/songs/ in the system's file browser (creates it first). */
+    public static void openSongsFolder() {
+        try {
+            ensureSongs();
+            String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+            String path = SONGS.toAbsolutePath().toString();
+            String[] cmd = os.contains("win") ? new String[] {"explorer", path} : os.contains("mac") ? new String[] {"open", path} : new String[] {"xdg-open", path};
+            new ProcessBuilder(cmd).start();
+        } catch (IOException e) {
+            meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Couldn't open %s: %s", SONGS.toAbsolutePath(), String.valueOf(e.getMessage()));
+        }
     }
 
     // ---- notes and angles ----
@@ -282,21 +401,160 @@ public class HornPlayer extends Module {
     }
 
     public void togglePlay() {
-        if (playing) { stop("Stopped."); return; }
+        if (playing) { stop("Stopped."); sendBand("stop", ""); return; }
+        start(null, 0, 1);
+    }
+
+    /** Play a song file from the panel or .horn play. */
+    public void playFile(String file) {
+        if (playing) { playing = false; sendBand("stop", ""); }
+        songFile.set(file);
+        if (!isActive()) toggle();
+        start(null, 0, 1);
+    }
+
+    /**
+     * Start the song. from = null: you started it (the band, if any, gets it too and everyone waits count-in-ms);
+     * else the band player who started it, at that time and speed.
+     */
+    private void start(String from, long at, double bandSpeed) {
         if (!ServerInfo.onPlot()) { Notices.warn(this, "Only on the Mining Masters plot."); return; }
-        if (!holding()) { Notices.warn(this, "Hold an instrument (the Goat Horn) in your main hand."); return; }
+        if (from == null && !holding()) { Notices.warn(this, "Hold an instrument (the Goat Horn) in your main hand."); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
         index = 0;
         shift = 0;
-        startedAt = System.currentTimeMillis();
+        clicks.clear();
+        long now = System.currentTimeMillis();
+        this.bandSpeed = from == null ? null : bandSpeed;
+        if (from != null) {
+            startedAt = at + clockOffset.get();
+            Notices.info(this, "%s started %s: playing along in %.1f s%s", from, songName, Math.max(0, startedAt - now) / 1000.0,
+                holding() ? "." : " - hold your instrument!");
+        } else if (!band.get().isEmpty() && !songFile.get().isBlank()) {
+            startedAt = now + countIn.get();
+            String file = fileName();
+            sendBand("play", startedAt + " " + String.format(Locale.ROOT, "%.3f", speed.get()) + " " + crc(file) + " " + file);
+            Notices.info(this, "Playing %s with %s in %.1f s.", songName, String.join(", ", band.get()), countIn.get() / 1000.0);
+        } else {
+            startedAt = now;
+            Notices.info(this, "Playing %s (%d notes).", songName, song.size());
+        }
         playing = true;
-        Notices.info(this, "Playing %s (%d notes).", songName, song.size());
     }
+
+    private Double bandSpeed;
+
+    private double speed() { return bandSpeed != null ? bandSpeed : speed.get(); }
 
     private void stop(String why) {
         playing = false;
         Notices.info(this, "%s", why);
+    }
+
+    // ---- playing together ----
+
+    /** Marks a band message (sent by /msg, hidden from chat on both sides). */
+    private static final String MARK = "\u266Bmm-band";
+    private static final Pattern NAME_OK = Pattern.compile("[A-Za-z0-9_]{3,16}");
+    private long lastBandMsg;
+
+    private String fileName() {
+        Path p = findSong(songFile.get().trim());
+        return p == null ? songFile.get().trim() : p.getFileName().toString();
+    }
+
+    /** A short checksum of a song file, so the band can tell when their copies differ. */
+    private static String crc(String file) {
+        try {
+            Path p = findSong(file);
+            if (p == null) return "0";
+            java.util.zip.CRC32 c = new java.util.zip.CRC32();
+            c.update(Files.readAllBytes(p));
+            return Long.toHexString(c.getValue());
+        } catch (IOException e) {
+            return "0";
+        }
+    }
+
+    /** One private message to each band player. */
+    private void sendBand(String what, String args) {
+        if (mc.player == null || mc.getConnection() == null || band.get().isEmpty()) return;
+        for (String n : band.get()) {
+            if (!NAME_OK.matcher(n).matches() || n.equalsIgnoreCase(mc.player.getName().getString())) continue;
+            mc.getConnection().sendCommand("msg " + n + " " + MARK + " " + mc.player.getName().getString() + " " + what + (args.isEmpty() ? "" : " " + args));
+        }
+    }
+
+    @EventHandler
+    private void onChat(meteordevelopment.meteorclient.events.game.ReceiveMessageEvent e) {
+        String text = e.getMessage().getString();
+        int m = text.indexOf(MARK);
+        if (m < 0) return;
+        e.cancel(); // never shown: not for reading
+        if (mc.player == null || !acceptBand.get()) return;
+        String me = mc.player.getName().getString();
+        String[] w = text.substring(m + MARK.length()).trim().split(" ", 6);
+        if (w.length < 2) return;
+        String from = w[0];
+        // only from your band, and the server's own part of the message (before the mark) has to name them as sender
+        String bandName = null;
+        for (String n : band.get()) if (n.equalsIgnoreCase(from)) bandName = n;
+        if (bandName == null || from.equalsIgnoreCase(me)) return;
+        if (!sentBy(text.substring(0, m), bandName)) return; // your own copy, or not a real private message from them
+        long now = System.currentTimeMillis();
+        if (now - lastBandMsg < 1000) return; // one start or stop a second at most
+        lastBandMsg = now;
+        if (w[1].equals("stop")) {
+            if (playing) stop(bandName + " stopped the song.");
+            return;
+        }
+        if (!w[1].equals("play") || w.length < 6) return;
+        long at;
+        double sp;
+        try {
+            at = Long.parseLong(w[2]);
+            sp = Double.parseDouble(w[3]);
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        String file = w[5].trim();
+        if (file.contains("/") || file.contains("\\") || file.contains("..") || !(file.endsWith(".nbs") || file.endsWith(".txt"))) return;
+        if (at < now - 10_000 || at > now + 60_000 || sp < 0.1 || sp > 4) return;
+        if (findSong(file) == null) {
+            Notices.warn(this, "%s wants to play %s with you: you don't have it. Put the same file in mining-master/songs/.", bandName, file);
+            return;
+        }
+        if (!crc(file).equals(w[4])) Notices.warn(this, "Your %s isn't the same file as %s's: it may not line up.", file, bandName);
+        if (!isActive()) return;
+        playing = false;
+        songFile.set(file);
+        start(bandName, at, sp);
+    }
+
+    /** DiamondFire's private message: "» [Name → You] text" (your own copy is "» [You → Name] text"). */
+    private static final Pattern DM = Pattern.compile("^\\s*»?\\s*\\[([A-Za-z0-9_]{3,16}) → You\\]\\s*$");
+
+    /** Everything before the mark is exactly DiamondFire's "» [them → You] ": nobody can type that in a message. */
+    private static boolean sentBy(String head, String from) {
+        Matcher mm = DM.matcher(head);
+        return mm.matches() && mm.group(1).equalsIgnoreCase(from);
+    }
+
+    public List<String> bandList() { return band.get(); }
+
+    public boolean bandAdd(String name) {
+        if (!NAME_OK.matcher(name).matches()) return false;
+        List<String> l = new ArrayList<>(band.get());
+        if (l.stream().noneMatch(n -> n.equalsIgnoreCase(name))) l.add(name);
+        band.set(l);
+        return true;
+    }
+
+    public void bandRemove(String name) {
+        List<String> l = new ArrayList<>(band.get());
+        l.removeIf(n -> n.equalsIgnoreCase(name));
+        band.set(l);
     }
 
     // ---- songs ----
@@ -312,7 +570,16 @@ public class HornPlayer extends Module {
             Path p = findSong(f);
             if (p == null) { Notices.warn(this, "No song \"%s\" in mining-master/songs/.", f); return false; }
             songName = p.getFileName().toString();
-            song = p.toString().toLowerCase(Locale.ROOT).endsWith(".nbs") ? fromNbs(Files.readAllBytes(p)) : fromText(Files.readString(p, StandardCharsets.UTF_8));
+            if (p.toString().toLowerCase(Locale.ROOT).endsWith(".nbs")) {
+                Nbs n = parseNbs(Files.readAllBytes(p));
+                int c = choice(songName);
+                int inst = c == AUTO ? autoInstrument(n) : c;
+                if (!n.title().isBlank()) songName = n.title().strip();
+                song = fromNbs(n, c);
+                songName += " · " + (inst == ALL ? "all instruments" : instrumentName(inst));
+            } else {
+                song = fromText(Files.readString(p, StandardCharsets.UTF_8));
+            }
             return true;
         } catch (IOException | RuntimeException ex) {
             Notices.warn(this, "Couldn't read %s: %s", f.isEmpty() ? "the notes" : f, String.valueOf(ex.getMessage()));
@@ -331,10 +598,23 @@ public class HornPlayer extends Module {
         return null;
     }
 
+    private static final String[] BUNDLED = {"ode-to-joy.nbs", "ode-to-joy.txt"};
+
+    /** Makes mining-master/songs/; the first time, with the songs that come with the mod in it. */
+    private static void ensureSongs() throws IOException {
+        if (Files.isDirectory(SONGS)) return;
+        Files.createDirectories(SONGS);
+        for (String f : BUNDLED) {
+            try (var in = HornPlayer.class.getResourceAsStream("/mining-master-songs/" + f)) {
+                if (in != null) Files.copy(in, SONGS.resolve(f));
+            }
+        }
+    }
+
     /** The files in mining-master/songs/ (creates the folder). */
     public static List<String> songFiles() {
         try {
-            Files.createDirectories(SONGS);
+            ensureSongs();
             try (Stream<Path> s = Files.list(SONGS)) {
                 return s.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".nbs") || n.endsWith(".txt")).sorted().toList();
             }
@@ -347,28 +627,49 @@ public class HornPlayer extends Module {
 
     private List<Note> fromText(String text) {
         List<Note> out = new ArrayList<>();
-        long t = 0;
+        double t = 0, step = stepMs.get();
         for (String line : text.split("\\R")) {
             // a # right after a note letter is a sharp, any other # starts a comment
             int hash = line.indexOf('#');
             while (hash > 0 && Character.isLetter(line.charAt(hash - 1))) hash = line.indexOf('#', hash + 1);
             if (hash >= 0) line = line.substring(0, hash);
-            for (String s : line.trim().split("\\s+")) {
-                if (s.isEmpty()) continue;
+            String[] words = line.trim().split("\\s+");
+            // "@step 400": the time per beat from here on (ms)
+            if (words.length >= 2 && words[0].equalsIgnoreCase("@step")) { step = Double.parseDouble(words[1]); continue; }
+            for (String s : words) {
+                if (s.isEmpty() || s.equals("|")) continue; // | = bar line, only for reading
+                // "E4*2" = two beats, "E4*0.5" = half a beat
+                double beats = 1;
+                int star = s.indexOf('*');
+                if (star > 0) { beats = Double.parseDouble(s.substring(star + 1)); s = s.substring(0, star); }
                 if (!s.equals("-")) {
                     Double n = parseNote(s);
                     if (n == null) throw new IllegalArgumentException("not a note: " + s);
                     double f = fit(n);
-                    if (!Double.isNaN(f)) out.add(new Note(t, f));
+                    if (!Double.isNaN(f)) out.add(new Note(Math.round(t), f));
                 }
-                t += stepMs.get();
+                t += step * beats;
             }
         }
         return out;
     }
 
+    // ---- .nbs: one instrument of the song ----
+
+    /** One note of a .nbs file: its tick, instrument and note (0-24 before transpose, fractions = fine tuning). */
+    private record Raw(int tick, int inst, double key) {}
+    /** A parsed .nbs file. */
+    private record Nbs(String title, double ticksPerSecond, List<Raw> notes) {}
+
+    private static final String[] INSTRUMENTS = {"Harp", "Double Bass", "Bass Drum", "Snare Drum", "Click", "Guitar", "Flute", "Bell",
+        "Chime", "Xylophone", "Iron Xylophone", "Cow Bell", "Didgeridoo", "Bit", "Banjo", "Pling"};
+
+    private static String instrumentName(int i) { return i >= 0 && i < INSTRUMENTS.length ? INSTRUMENTS[i] : "Custom " + i; }
+
+    private static boolean drum(int i) { return i == 2 || i == 3 || i == 4; }
+
     /** Note Block Studio .nbs, the old format and the new one (version 1-5). */
-    private List<Note> fromNbs(byte[] bytes) {
+    private static Nbs parseNbs(byte[] bytes) {
         ByteBuffer b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         int first = b.getShort() & 0xFFFF;
         int version = 0;
@@ -378,45 +679,122 @@ public class HornPlayer extends Module {
             if (version >= 3) b.getShort(); // length
         }
         b.getShort(); // layer count
-        for (int i = 0; i < 4; i++) skipString(b); // name, author, original author, description
-        double ticksPerSecond = (b.getShort() & 0xFFFF) / 100.0;
-        if (ticksPerSecond <= 0) ticksPerSecond = 10;
+        String title = readString(b);
+        for (int i = 0; i < 3; i++) readString(b); // author, original author, description
+        double tps = (b.getShort() & 0xFFFF) / 100.0;
+        if (tps <= 0) tps = 10;
         b.get(); b.get(); b.get(); // auto-save, its minutes, time signature
         b.getInt(); b.getInt(); b.getInt(); b.getInt(); b.getInt(); // minutes, clicks, blocks added, removed
-        skipString(b); // midi file name
+        readString(b); // midi file name
         if (version >= 4) { b.get(); b.get(); b.getShort(); } // loop, loop count, loop start
-
-        List<Note> out = new ArrayList<>();
+        List<Raw> out = new ArrayList<>();
         int tick = -1;
         while (b.remaining() >= 2) {
             int jump = b.getShort() & 0xFFFF;
             if (jump == 0) break;
             tick += jump;
-            double pick = Double.NaN;
-            boolean firstOne = true;
-            while (true) {
+            while (b.remaining() >= 2) {
                 int lj = b.getShort() & 0xFFFF;
                 if (lj == 0) break;
-                b.get(); // instrument
+                int inst = b.get() & 0xFF;
                 int key = b.get() & 0xFF;
                 int cents = 0;
                 if (version >= 4) { b.get(); b.get(); cents = b.getShort(); }
-                double n = fit(key - 33 + cents / 100.0); // key 33 = F#3
-                if (Double.isNaN(n)) continue;
-                if (Double.isNaN(pick)) pick = n;
-                else if (chord.get() == Chord.Highest) pick = Math.max(pick, n);
-                else if (chord.get() == Chord.Lowest) pick = Math.min(pick, n);
-                else if (firstOne) pick = n;
-                firstOne = false;
+                out.add(new Raw(tick, inst, key - 33 + cents / 100.0)); // key 33 = F#3
             }
-            if (!Double.isNaN(pick)) out.add(new Note(Math.round(tick * 1000 / ticksPerSecond), pick));
         }
+        return new Nbs(title, tps, out);
+    }
+
+    private static String readString(ByteBuffer b) {
+        int len = b.getInt();
+        if (len < 0 || len > b.remaining()) throw new IllegalArgumentException("not a .nbs file");
+        byte[] s = new byte[len];
+        b.get(s);
+        return new String(s, StandardCharsets.UTF_8);
+    }
+
+    /** The instruments in a song and how many notes each has, most first. */
+    private static List<int[]> instruments(Nbs n) {
+        java.util.Map<Integer, Integer> c = new java.util.TreeMap<>();
+        for (Raw r : n.notes()) c.merge(r.inst(), 1, Integer::sum);
+        List<int[]> out = new ArrayList<>();
+        for (var e : c.entrySet()) out.add(new int[] {e.getKey(), e.getValue()});
+        out.sort((x, y) -> Integer.compare(y[1], x[1]));
         return out;
     }
 
-    private static void skipString(ByteBuffer b) {
-        int len = b.getInt();
-        b.position(b.position() + len);
+    /** Auto: the instrument with the most notes that isn't a drum (a drum if that's all there is). */
+    private static int autoInstrument(Nbs n) {
+        List<int[]> l = instruments(n);
+        for (int[] i : l) if (!drum(i[0])) return i[0];
+        return l.isEmpty() ? 0 : l.get(0)[0];
+    }
+
+    public static final int AUTO = -1, ALL = -2;
+
+    /** The song's notes for one instrument (or ALL): one note at a time, chords by the chords setting. */
+    private List<Note> fromNbs(Nbs n, int inst) {
+        if (inst == AUTO) inst = autoInstrument(n);
+        List<Note> out = new ArrayList<>();
+        int tick = Integer.MIN_VALUE;
+        double pick = Double.NaN;
+        for (Raw r : n.notes()) {
+            if (inst != ALL && r.inst() != inst) continue;
+            if (r.tick() != tick) {
+                if (!Double.isNaN(pick)) out.add(new Note(Math.round(tick * 1000 / n.ticksPerSecond()), pick));
+                tick = r.tick();
+                pick = Double.NaN;
+            }
+            double k = fit(r.key());
+            if (Double.isNaN(k)) continue;
+            if (Double.isNaN(pick)) pick = k;
+            else if (chord.get() == Chord.Highest) pick = Math.max(pick, k);
+            else if (chord.get() == Chord.Lowest) pick = Math.min(pick, k);
+        }
+        if (!Double.isNaN(pick)) out.add(new Note(Math.round(tick * 1000 / n.ticksPerSecond()), pick));
+        return out;
+    }
+
+    // ---- which instrument each song follows (mining-master/songs/instruments.txt) ----
+
+    private static final Path CHOICES = SONGS.resolve("instruments.txt");
+    private final java.util.Map<String, Integer> choices = new java.util.HashMap<>();
+    private boolean choicesLoaded;
+
+    private int choice(String file) {
+        loadChoices();
+        return choices.getOrDefault(file, AUTO);
+    }
+
+    private void setChoice(String file, int inst) {
+        loadChoices();
+        if (inst == AUTO) choices.remove(file);
+        else choices.put(file, inst);
+        StringBuilder sb = new StringBuilder("# song file = instrument it follows (number, or all); not listed = auto\n");
+        for (var e : new java.util.TreeMap<>(choices).entrySet()) sb.append(e.getKey()).append(" = ").append(e.getValue() == ALL ? "all" : e.getValue()).append('\n');
+        try {
+            Files.createDirectories(SONGS);
+            Files.writeString(CHOICES, sb.toString(), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            Notices.warn(this, "Couldn't save %s: %s", CHOICES.getFileName(), String.valueOf(ex.getMessage()));
+        }
+    }
+
+    private void loadChoices() {
+        if (choicesLoaded) return;
+        choicesLoaded = true;
+        try {
+            if (!Files.exists(CHOICES)) return;
+            for (String line : Files.readAllLines(CHOICES, StandardCharsets.UTF_8)) {
+                int eq = line.lastIndexOf('=');
+                if (line.startsWith("#") || eq < 0) continue;
+                String v = line.substring(eq + 1).trim();
+                try {
+                    choices.put(line.substring(0, eq).trim(), v.equalsIgnoreCase("all") ? ALL : Integer.parseInt(v));
+                } catch (NumberFormatException ignored) {}
+            }
+        } catch (IOException ignored) {}
     }
 
     // ---- playing ----
@@ -424,11 +802,11 @@ public class HornPlayer extends Module {
     @EventHandler
     private void onTick(TickEvent.Post e) {
         if (!playing || mc.player == null) return;
-        if (!holding()) { stop("Stopped: no instrument in your main hand."); return; }
         if (!ServerInfo.onPlot()) { stop("Stopped: left the plot."); return; }
         long now = System.currentTimeMillis();
-        if (now < startedAt) return; // the pause before a loop starts again
-        long songTime = (long) ((now - startedAt) * speed.get()) - shift;
+        if (now < startedAt) return; // the count-in, or the pause before a loop starts again
+        if (!holding()) { stop("Stopped: no instrument in your main hand."); return; }
+        long songTime = (long) ((now - startedAt) * speed()) - shift;
         if (index >= song.size()) {
             if (loop.get()) {
                 index = 0;
@@ -502,7 +880,7 @@ public class HornPlayer extends Module {
     private void punch(float angle) {
         if (mc.player == null) return;
         ourClick = true;
-        pendingAngle = angle;
+        ourAngle = angle;
         // what a left click on air does in 26.3: the swing, then the punch packet
         mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
         mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
@@ -514,15 +892,19 @@ public class HornPlayer extends Module {
     @EventHandler
     private void onSend(PacketEvent.Send e) {
         if (!(e.packet instanceof ServerboundPunchPacket) || !holding()) return;
-        if (!ourClick) pendingAngle = mc.player.getXRot();
-        pending = true;
-        pendingAt = System.currentTimeMillis();
+        clicks.addLast(new Click(ourClick ? ourAngle : mc.player.getXRot(), System.currentTimeMillis()));
+        while (clicks.size() > 16) clicks.removeFirst();
     }
+
+    /** How far a heard pitch may be from the line and still count (cents). Wrongly matched clicks are 100+ off. */
+    private static final double TRUST_CENTS = 30;
 
     @EventHandler(priority = EventPriority.LOWEST)
     private void onSound(PlaySoundEvent e) {
-        if (!pending || mc.player == null || e.sound == null) return;
-        if (System.currentTimeMillis() - pendingAt > 1000) { pending = false; return; }
+        if (clicks.isEmpty() || mc.player == null || e.sound == null) return;
+        long now = System.currentTimeMillis();
+        while (!clicks.isEmpty() && now - clicks.peekFirst().at() > 1500) clicks.removeFirst();
+        if (clicks.isEmpty()) return;
         SoundInstance s = e.sound;
         String id;
         try {
@@ -533,23 +915,25 @@ public class HornPlayer extends Module {
         if (!id.contains(NOTE_SOUND)) return; // footsteps and the like
         if (!s.isRelative() && mc.player.distanceToSqr(s.getX(), s.getY(), s.getZ()) > 4 * 4) return;
         float pitch = s instanceof AbstractSoundInstanceAccessor a ? a.reachthrough$getPitch() : 1f;
-        pending = false;
-        if (chatHeard.get()) info("%.1f° → %s (pitch %.3f)", pendingAngle, noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch);
+        // the oldest waiting click is the one this sound answers
+        Click c = clicks.removeFirst();
+        double expect = intercept - c.angle() * slope;
+        double cents = expect > 0 ? 1200 * Math.log(pitch / expect) / Math.log(2) : Double.NaN;
+        if (chatHeard.get()) info("%.1f° → %s (pitch %.3f, %+.0f cents from the line)", c.angle(), noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch, cents);
         if (!learn.get()) return;
-        // only the straight part of the line: past where it reaches 0.5 the pitch wraps around
-        if (pendingAngle < UP || pendingAngle > maxAngle() || pitch <= 0.5f || pitch >= 2f) return;
-        float at = pendingAngle;
-        heard.removeIf(o -> Math.round(o.angle() * 10) == Math.round(at * 10));
-        heard.add(new Heard(at, pitch));
+        // only the straight part of the line (past where it reaches 0.5 the pitch wraps), and only sounds that fit it
+        if (c.angle() < UP || c.angle() > maxAngle() || pitch <= 0.5f || pitch >= 2f || !(Math.abs(cents) <= TRUST_CENTS)) return;
+        heard.removeIf(o -> Math.round(o.angle() * 10) == Math.round(c.angle() * 10));
+        heard.add(new Heard(c.angle(), pitch));
         refit();
         save();
     }
 
-    /** Least squares line through what was heard; the measured one until there's enough of a spread. */
+    /** Least squares line through what was heard. Only nudges the measured line (pitch = 1 - angle/90), never more. */
     private void refit() {
         slope = SLOPE0;
         intercept = INTERCEPT0;
-        if (heard.size() < 5) return;
+        if (heard.size() < 20) return;
         double n = heard.size(), sx = 0, sy = 0, sxx = 0, sxy = 0;
         float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
         for (Heard h : heard) {
@@ -557,18 +941,24 @@ public class HornPlayer extends Module {
             lo = Math.min(lo, h.angle()); hi = Math.max(hi, h.angle());
         }
         double d = n * sxx - sx * sx;
-        if (hi - lo < 20 || d == 0) return;
+        if (hi - lo < 60 || d == 0) return;
         double m = (n * sxy - sx * sy) / d; // pitch per degree (negative)
         double c = (sy - m * sx) / n;
-        // far from the measured line = bad data: keep the measured one
-        if (Math.abs(-m - SLOPE0) > SLOPE0 * 0.2 || Math.abs(c - INTERCEPT0) > 0.1) return;
+        if (Math.abs(-m - SLOPE0) > SLOPE0 * 0.01 || Math.abs(c - INTERCEPT0) > 0.005) return;
         slope = -m;
         intercept = c;
+    }
+
+    /** Within TRUST_CENTS of the measured line. */
+    private static boolean fitsLine(float angle, float pitch) {
+        double expect = INTERCEPT0 - angle * SLOPE0;
+        return expect > 0 && Math.abs(1200 * Math.log(pitch / expect) / Math.log(2)) <= TRUST_CENTS;
     }
 
     private void load() {
         if (loaded) return;
         loaded = true;
+        int dropped = 0;
         try {
             if (Files.exists(LEARNED)) {
                 for (String line : Files.readAllLines(LEARNED, StandardCharsets.UTF_8)) {
@@ -580,12 +970,14 @@ public class HornPlayer extends Module {
                     float angle = Float.parseFloat(p[0]);
                     float pitch = Float.parseFloat(p.length >= 4 ? p[2] : p[1]);
                     if (!sound.contains(NOTE_SOUND) || angle < UP || angle > 45 || pitch <= 0.5f || pitch >= 2f) continue;
+                    if (!fitsLine(angle, pitch)) { dropped++; continue; } // matched to the wrong click
                     heard.add(new Heard(angle, pitch));
                 }
             }
         } catch (IOException | RuntimeException ex) {
             Notices.warn(this, "Couldn't read %s: %s", LEARNED.getFileName(), String.valueOf(ex.getMessage()));
         }
+        if (dropped > 0) save(); // the file without the clicks that were matched to the wrong sound
         refit();
     }
 
