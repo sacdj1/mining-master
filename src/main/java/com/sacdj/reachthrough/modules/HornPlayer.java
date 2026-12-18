@@ -253,6 +253,37 @@ public class HornPlayer extends Module {
     private long measuredCooldown, cdStart;
     private boolean cdWas;
 
+    // ---- note log: mining-master/horn-log.txt, started fresh for every song ----
+
+    private static final Path LOG = DIR.resolve("horn-log.txt");
+    private long logStart;
+
+    private void hlog(String fmt, Object... args) {
+        try {
+            String line = String.format(Locale.ROOT, "%7d  ", System.currentTimeMillis() - logStart) + String.format(Locale.ROOT, fmt, args) + "\n";
+            Files.writeString(LOG, line, StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException | RuntimeException ignored) {}
+    }
+
+    private void hlogStart() {
+        logStart = System.currentTimeMillis();
+        try {
+            Files.createDirectories(DIR);
+            Files.writeString(LOG, String.format(Locale.ROOT, "# %s: %d notes, speed %.2f, cooldown wait %d ms (setting %d, measured %d, learned %d), hotbar %s, no-interact %s, too-fast %s%n",
+                songName, song.size(), speed(), cooldownMs(), cooldown.get(), measuredCooldown, learnedCooldown, background.get(), noInteract.get(), late.get()), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {}
+    }
+
+    /** A block in reach along this look (for the log). */
+    private boolean blockInReach(float yaw, float pitch) {
+        var eye = mc.player.getEyePosition();
+        double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
+        var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
+        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(mc.player.blockInteractionRange())),
+            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+        return hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS;
+    }
+
     /** The instrument you play with: in your hand, or (background) in the hotbar. */
     private ItemStack hornStack() {
         if (mc.player == null) return ItemStack.EMPTY;
@@ -506,6 +537,7 @@ public class HornPlayer extends Module {
             Notices.info(this, "Playing %s (%d notes).", songName, song.size());
         }
         playing = true;
+        hlogStart();
     }
 
     /** The speed this song plays at: the band leader's, or slowed to fit the cooldown; null = the speed setting. */
@@ -978,7 +1010,9 @@ public class HornPlayer extends Module {
         Note n = song.get(index++);
         if (late.get() == Late.Wait) shift += songTime - n.at();
         float a = angleFor(pitchOf(n.note()));
+        hlog("NOTE %d/%d %s (%.2f) due %d late %d ms -> angle %.2f", index, song.size(), noteName(n.note()), n.note(), n.at(), songTime - n.at(), a);
         if (!Float.isNaN(a)) click(a);
+        else hlog("  SKIP: no angle plays that pitch");
         if (showPlaying.get()) Notices.overlay(this, String.format(Locale.ROOT, "♪ %s  %s  %d/%d", songName, noteName(n.note()), index, song.size()));
     }
 
@@ -990,8 +1024,10 @@ public class HornPlayer extends Module {
             Float free = airYaw(yaw, angle);
             if (free == null) {
                 Notices.warn(this, "Someone is in reach all around you: note left out.");
+                hlog("  SKIP: someone in reach all around");
                 return;
             }
+            if (free != yaw) hlog("  turned %.0f° for someone in reach", free - yaw);
             yaw = free;
         }
         if (moveCamera.get()) {
@@ -1036,13 +1072,15 @@ public class HornPlayer extends Module {
         int prev = -1, slot = -1;
         if (!holding()) {
             // find-in-hotbar: the instrument in hand for just this punch, then straight back to your item
-            if (!background.get() || mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) return;
+            if (!background.get() || mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) { hlog("  SKIP: menu open / not holding it"); return; }
             slot = hornSlot();
-            if (slot < 0) return;
+            if (slot < 0) { hlog("  SKIP: no instrument in the hotbar"); return; }
             prev = mc.player.getInventory().getSelectedSlot();
         }
         ourClick = true;
         ourAngle = angle;
+        hlog("  SENT yaw %.1f pitch %.2f %s, block in reach: %s, on cooldown: %s", yaw, angle, slot >= 0 ? "from hotbar slot " + (slot + 1) : "held",
+            blockInReach(yaw, angle), onCooldown(hornStack()));
         con.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(yaw, angle, ground, wall));
         if (slot >= 0) {
             mc.player.getInventory().setSelectedSlot(slot);
@@ -1074,6 +1112,7 @@ public class HornPlayer extends Module {
 
     /** Clicks that never got a sound: if one of ours came quickly after the last, the cooldown is longer than we wait. */
     private void missed(Click c) {
+        if (c.ours() && playing) hlog("  SILENT: the note at %.2f° (sent %d ms after the one before) got no sound", c.angle(), c.gap() == Long.MAX_VALUE ? -1 : c.gap());
         if (!c.ours() || !playing || !autoCooldown.get() || noCooldown.get() || c.gap() == Long.MAX_VALUE) return;
         if (c.gap() >= cooldownMs() + 150) return; // not about speed (someone in the way, lag...)
         long need = Math.min(2000, c.gap() + 50);
@@ -1134,6 +1173,7 @@ public class HornPlayer extends Module {
         }
         double expect = intercept - c.angle() * slope;
         double cents = expect > 0 ? 1200 * Math.log(pitch / expect) / Math.log(2) : Double.NaN;
+        if (c.ours() && playing) hlog("  HEARD %s for %.2f° (%+.0f cents) %d ms after sending", noteName(12 + 12 * Math.log(pitch) / Math.log(2)), c.angle(), cents, now - c.at());
         if (chatHeard.get()) info("%.1f° → %s (pitch %.3f, %+.0f cents from the line)", c.angle(), noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch, cents);
         if (!learn.get()) return;
         // only the straight part of the line (past where it reaches 0.5 the pitch wraps), and only sounds that fit it
