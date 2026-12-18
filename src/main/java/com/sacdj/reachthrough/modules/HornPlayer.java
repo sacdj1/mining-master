@@ -67,7 +67,7 @@ public class HornPlayer extends Module {
 
     private final Setting<Keybind> playKey = sgGeneral.add(new KeybindSetting.Builder()
         .name("play-key")
-        .description("Play the song, or stop it. Hold the instrument in your main hand.")
+        .description("Play the song, or stop it. The instrument can be anywhere in your hotbar (find-in-hotbar).")
         .defaultValue(Keybind.none())
         .build());
 
@@ -86,9 +86,9 @@ public class HornPlayer extends Module {
         .build());
 
     private final Setting<Boolean> background = sgGeneral.add(new BoolSetting.Builder()
-        .name("background")
-        .description("Play while doing other things: keep the instrument anywhere in your hotbar and hold what you like; for each note it's in your hand only for that moment, then you're back on your item.")
-        .defaultValue(false)
+        .name("find-in-hotbar")
+        .description("No need to hold the instrument: it's found in your hotbar, and for each note it's in your hand only for that moment, then you're back on your item (play while doing other things). Off: you have to hold it.")
+        .defaultValue(true)
         .build());
 
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
@@ -341,7 +341,7 @@ public class HornPlayer extends Module {
                 table.add(theme.label(""));
             }
             var play = table.add(theme.button("Play")).widget();
-            play.tooltip = band.get().isEmpty() ? "Play it now (hold your instrument)." : "Play it with your band (" + String.join(", ", band.get()) + ").";
+            play.tooltip = band.get().isEmpty() ? "Play it now (the instrument in your hotbar)." : "Play it with your band (" + String.join(", ", band.get()) + ").";
             play.action = () -> { playFile(f); refreshPanel(); };
             table.row();
         }
@@ -433,7 +433,7 @@ public class HornPlayer extends Module {
     private boolean available() { return holding() || background.get() && hornSlot() >= 0; }
 
     private String needInstrument() {
-        return background.get() ? "Put an instrument (the Goat Horn) in your hotbar." : "Hold an instrument (the Goat Horn) in your main hand.";
+        return background.get() ? "Put an instrument (the Goat Horn) in your hotbar." : "Hold an instrument (the Goat Horn) in your main hand (or turn on find-in-hotbar).";
     }
 
     // ---- keys ----
