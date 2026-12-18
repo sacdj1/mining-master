@@ -413,10 +413,12 @@ public final class Backpacks {
         out.add(new StatusHud.Line(pad + (depth > 0 ? "\u21B3 " : "") + title(k) + "  " + used + "/" + b.size() + " slots  · " + ago(b.seen()),
             b.size() > 0 && used >= b.size() ? StatusHud.ALERT : StatusHud.ON));
         Map<String, Integer> counts = new LinkedHashMap<>();
+        Map<String, ItemStack> looks = new HashMap<>();
         List<ItemStack> inner = new ArrayList<>();
         for (ItemStack st : b.items()) {
             if (nested() && depth < 6 && isBackpack(st)) { inner.add(st); continue; } // shown as its own section below
             counts.merge(st.getHoverName().getString(), st.getCount(), Integer::sum);
+            looks.putIfAbsent(st.getHoverName().getString(), st);
         }
         if (counts.isEmpty() && inner.isEmpty()) out.add(new StatusHud.Line(pad + "  (empty)", StatusHud.OFF));
         int n = 0;
@@ -425,9 +427,70 @@ public final class Backpacks {
                 out.add(new StatusHud.Line(pad + "  + " + (counts.size() - max) + " more", StatusHud.OFF));
                 break;
             }
-            out.add(new StatusHud.Line(pad + "  " + e.getValue() + "\u00D7 " + e.getKey(), StatusHud.INFO));
+            out.add(new StatusHud.Line(pad + "  " + e.getValue() + "\u00D7 " + e.getKey(), itemColor(looks.get(e.getKey()))));
         }
         for (ItemStack st : inner) hudBag(st, out, seen, depth + 1, max);
+    }
+
+    /** An item's HUD line colour: the colour of its name (backpack-hud-colors), else plain. */
+    private static meteordevelopment.meteorclient.utils.render.color.Color itemColor(ItemStack st) {
+        var g = GuiHelpers.s();
+        if (st == null || g == null || !g.backpackHudColors.get()) return StatusHud.INFO;
+        Integer[] rgb = {null};
+        st.getHoverName().visit((net.minecraft.network.chat.Style style, String part) -> {
+            if (!part.isBlank() && style.getColor() != null) { rgb[0] = style.getColor().getValue(); return java.util.Optional.of(Boolean.TRUE); }
+            return java.util.Optional.empty();
+        }, net.minecraft.network.chat.Style.EMPTY);
+        if (rgb[0] == null) {
+            var r = st.getRarity(); // vanilla items: their rarity colour
+            var tc = net.minecraft.network.chat.TextColor.fromLegacyFormat(r.color());
+            Integer c = tc == null ? null : tc.getValue();
+            rgb[0] = c == null ? 0xDCDCDC : c;
+        }
+        int v = rgb[0];
+        return new meteordevelopment.meteorclient.utils.render.color.Color((v >> 16) & 255, (v >> 8) & 255, v & 255);
+    }
+
+    /** Whether the Backpacks HUD shows everything added up (its view, flipped while the swap key is held). */
+    private static boolean allTogether() {
+        var g = GuiHelpers.s();
+        if (g == null) return false;
+        boolean all = g.backpackHudView.get() == GuiHelpers.BackpackHudView.AllTogether;
+        var k = g.backpackHudSwapKey.get();
+        boolean held = k != null && k.isSet() && !(Minecraft.getInstance().gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen)
+            && (k.isKey() ? com.mojang.blaze3d.platform.InputConstants.isKeyDown(k.getValue()) : k.isPressed());
+        return all != held;
+    }
+
+    /** All together: your inventory (backpacks left out) plus every carried backpack and those inside them. */
+    private static void totalLines(List<StatusHud.Line> out) {
+        Minecraft mc = Minecraft.getInstance();
+        Map<String, Integer> counts = new HashMap<>();
+        Map<String, ItemStack> looks = new HashMap<>();
+        List<ItemStack> all = new ArrayList<>();
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) all.add(inv.getItem(i));
+        all.addAll(carriedItems());
+        int stacks = 0;
+        for (ItemStack st : all) {
+            if (st == null || st.isEmpty() || isBackpack(st)) continue;
+            String name = clean(st.getHoverName().getString());
+            counts.merge(name, st.getCount(), Integer::sum);
+            looks.putIfAbsent(name, st);
+            stacks++;
+        }
+        int unknown = unknownCarried();
+        out.add(new StatusHud.Line("All items  " + counts.size() + " kinds" + (unknown > 0 ? "  · " + unknown + " backpack(s) not read yet" : ""),
+            unknown > 0 ? StatusHud.WARN : StatusHud.ON));
+        if (stacks == 0) { out.add(new StatusHud.Line("  (nothing)", StatusHud.OFF)); return; }
+        List<Map.Entry<String, Integer>> sorted = new ArrayList<>(counts.entrySet());
+        sorted.sort((a, b) -> b.getValue() != a.getValue().intValue() ? Integer.compare(b.getValue(), a.getValue()) : a.getKey().compareToIgnoreCase(b.getKey()));
+        int max = GuiHelpers.s().backpackHudTotalItems.get();
+        for (int i = 0; i < sorted.size(); i++) {
+            if (i >= max) { out.add(new StatusHud.Line("  + " + (sorted.size() - max) + " more", StatusHud.OFF)); break; }
+            var e = sorted.get(i);
+            out.add(new StatusHud.Line("  " + e.getValue() + "\u00D7 " + e.getKey(), itemColor(looks.get(e.getKey()))));
+        }
     }
 
     public static List<StatusHud.Line> backpackLines() {
@@ -438,6 +501,7 @@ public final class Backpacks {
         }
         load();
         Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && allTogether()) { totalLines(out); return out; }
         List<ItemStack> carried = new ArrayList<>();
         if (mc.player != null) {
             var inv = mc.player.getInventory();

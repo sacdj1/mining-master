@@ -33,6 +33,7 @@ public class ReachThroughAddon extends MeteorAddon {
         Modules.get().add(new com.sacdj.reachthrough.modules.ModuleMarks());
         Modules.get().add(new com.sacdj.reachthrough.modules.FreeMouse());
         Modules.get().add(new com.sacdj.reachthrough.modules.HoverShot());
+        Modules.get().add(new com.sacdj.reachthrough.modules.HornPlayer());
         Modules.get().add(new com.sacdj.reachthrough.modules.BlockHighlight());
         Modules.get().add(new com.sacdj.reachthrough.modules.FancySelect());
         Modules.get().add(new com.sacdj.reachthrough.modules.DiscordRpc());
@@ -51,6 +52,7 @@ public class ReachThroughAddon extends MeteorAddon {
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.KeyConflictsCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.BlockCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.SnapshotCommand());
+        meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.HornCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.MuseumCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.ItemsCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.GoalCommand());
@@ -67,7 +69,8 @@ public class ReachThroughAddon extends MeteorAddon {
         Notices.install(com.sacdj.reachthrough.modules.ShovelGuard.class, com.sacdj.reachthrough.modules.BlockGuard.class,
             com.sacdj.reachthrough.modules.Extras.class, com.sacdj.reachthrough.modules.FallPreventer.class, com.sacdj.reachthrough.modules.DiscordRpc.class,
             com.sacdj.reachthrough.modules.LineGuard.class, com.sacdj.reachthrough.modules.GuiHelpers.class, com.sacdj.reachthrough.modules.ClearSlots.class,
-            com.sacdj.reachthrough.modules.LayerGuard.class, com.sacdj.reachthrough.modules.OnJoinDf.class, com.sacdj.reachthrough.modules.MineArea.class);
+            com.sacdj.reachthrough.modules.LayerGuard.class, com.sacdj.reachthrough.modules.OnJoinDf.class, com.sacdj.reachthrough.modules.MineArea.class,
+            com.sacdj.reachthrough.modules.HornPlayer.class);
         BreakIndicatorsNoEsp.install();
         BlockSelectionThickness.install();
         SelectionColorSync.install();

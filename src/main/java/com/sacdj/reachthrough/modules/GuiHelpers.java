@@ -457,6 +457,38 @@ public class GuiHelpers extends Module {
         .visible(readBackpacks::get)
         .build());
 
+    public enum BackpackHudView { Backpacks, AllTogether }
+
+    public final Setting<Boolean> backpackHudColors = sgBackpacks.add(new BoolSetting.Builder()
+        .name("backpack-hud-colors")
+        .description("Backpacks HUD element: item names in their own colour (as in their hover).")
+        .defaultValue(true)
+        .visible(readBackpacks::get)
+        .build());
+
+    public final Setting<BackpackHudView> backpackHudView = sgBackpacks.add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<BackpackHudView>()
+        .name("backpack-hud-view")
+        .description("Backpacks HUD element. Backpacks = each backpack and its items. AllTogether = every item you carry added up: your inventory and all your backpacks (and the ones inside them).")
+        .defaultValue(BackpackHudView.Backpacks)
+        .visible(readBackpacks::get)
+        .build());
+
+    public final Setting<meteordevelopment.meteorclient.utils.misc.Keybind> backpackHudSwapKey = sgBackpacks.add(new meteordevelopment.meteorclient.settings.KeybindSetting.Builder()
+        .name("backpack-hud-swap-key")
+        .description("Hold to show the other view (all together / per backpack) in the Backpacks HUD element.")
+        .defaultValue(meteordevelopment.meteorclient.utils.misc.Keybind.none())
+        .visible(readBackpacks::get)
+        .build());
+
+    public final Setting<Integer> backpackHudTotalItems = sgBackpacks.add(new IntSetting.Builder()
+        .name("backpack-hud-total-items")
+        .description("Backpacks HUD element, all-together view: most item lines (most first).")
+        .defaultValue(20)
+        .range(1, 200)
+        .sliderRange(5, 60)
+        .visible(readBackpacks::get)
+        .build());
+
     public final Setting<Boolean> nestedBackpacks = sgBackpacks.add(new BoolSetting.Builder()
         .name("nested-backpacks")
         .description("Backpacks can be stored in backpacks: count the items in those too (Crafting Helper, Engineer, museum, goals), and show them in the hover preview under their own heading.")
