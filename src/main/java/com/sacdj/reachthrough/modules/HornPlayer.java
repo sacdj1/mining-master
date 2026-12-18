@@ -87,8 +87,8 @@ public class HornPlayer extends Module {
 
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
         .name("no-interact")
-        .description("Notes are always sent as a punch at the air, so they never start breaking a block or hit someone. On: also turn sideways, when it can, so nothing is in reach where a note points (the up/down angle stays). A note is never left out for it.")
-        .defaultValue(false)
+        .description("Never punch a player or other mob: if someone is in reach where a note points, turn sideways until nobody is (the up/down angle stays). Blocks don't matter.")
+        .defaultValue(true)
         .build());
 
     private final Setting<Boolean> moveCamera = sgGeneral.add(new BoolSetting.Builder()
@@ -855,7 +855,11 @@ public class HornPlayer extends Module {
         float yaw = mc.player.getYRot();
         if (noInteract.get()) {
             Float free = airYaw(yaw, angle);
-            if (free != null) yaw = free; // no clear way (the floor when looking down): punch the air anyway
+            if (free == null) {
+                Notices.warn(this, "Someone is in reach all around you: note left out.");
+                return;
+            }
+            yaw = free;
         }
         float y = yaw;
         if (moveCamera.get()) {
@@ -867,7 +871,7 @@ public class HornPlayer extends Module {
         }
     }
 
-    /** The yaw nearest to this one where looking at this pitch hits nothing in reach, or null if every way does. */
+    /** The yaw nearest to this one where looking at this pitch hits nobody in reach, or null if every way does. */
     private Float airYaw(float yaw, float pitch) {
         if (air(yaw, pitch)) return yaw;
         for (int d = 10; d <= 180; d += 10) {
@@ -877,16 +881,13 @@ public class HornPlayer extends Module {
         return null;
     }
 
-    /** Nothing (block or entity) along this look within reach, with a margin. */
+    /** Nobody (player, mob or other entity you could hit) along this look within reach, with a small margin. */
     private boolean air(float yaw, float pitch) {
         var eye = mc.player.getEyePosition();
-        double reach = Math.max(mc.player.blockInteractionRange(), mc.player.entityInteractionRange());
+        double reach = mc.player.entityInteractionRange() + 0.5;
         double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
         var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
         var end = eye.add(dir.scale(reach));
-        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, end,
-            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) return false;
         var box = mc.player.getBoundingBox().expandTowards(dir.scale(reach)).inflate(1);
         for (var en : mc.level.getEntities(mc.player, box, x -> !x.isSpectator() && x.isPickable())) {
             if (en.getBoundingBox().inflate(en.getPickRadius() + 0.3).clip(eye, end).isPresent()) return false;
