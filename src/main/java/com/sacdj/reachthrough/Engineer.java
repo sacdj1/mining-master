@@ -17,10 +17,13 @@ import java.util.regex.Pattern;
  * time, said in chat: "The Engineer wants: Steel Plate x2"; handing it in gets "Good stuff! ..." or "Appreciate it!
  * ..." (both just mean accepted). The sign next to him says how many deliveries are left: "Next Upgrade in: /
  * 1 Delivery" - read whenever you're near it. The last delivery = an upgrade. Remembered in
- * mining-master/engineer.properties, so the Engineer HUD knows it all after a restart.
+ * mining-master/engineer.properties, so the Engineer HUD knows it all after a restart. Once there's nothing left to
+ * bring he only says "How's the processor treating ya?": then the Processor is fully upgraded (until he asks again).
  */
 public final class Engineer {
     private static final Pattern WANT = Pattern.compile("(?i)^\\W*the engineer wants:\\s*(.+?)\\s*x\\s*(\\d+)(?:\\s*\\(\\d+\\))?\\s*$");
+    /** What he says once there's nothing left to bring: the Processor is fully upgraded (for now). */
+    private static final Pattern DONE = Pattern.compile("(?i)^\\W*engineer:\\s*how'?s the processor treating (ya|you)");
     private static final Pattern ACCEPTED = Pattern.compile("(?i)^\\W*engineer:\\s*(good stuff|appreciate it)");
     /** The sign's text, lines joined: "Next Upgrade in: 3 Deliveries". */
     private static final Pattern SIGN = Pattern.compile("(?i)next\\s+upgrade\\s+in:?\\s*(\\d+)\\s*deliver");
@@ -35,6 +38,8 @@ public final class Engineer {
     public static int upgrades;
     /** Deliveries left before the next upgrade (-1 = not known: walk past the sign), and when the sign was read. */
     public static int left = -1;
+    /** He has nothing more to ask for ("How's the processor treating ya?"): until he asks for something again. */
+    public static boolean done;
     public static long signAt;
     private int ticks;
     private static boolean loaded;
@@ -49,11 +54,24 @@ public final class Engineer {
         if (m.find()) {
             String item = m.group(1).strip();
             int n = Integer.parseInt(m.group(2));
-            if (!item.equalsIgnoreCase(want) || n != wantCount) {
+            if (!item.equalsIgnoreCase(want) || n != wantCount || done) {
+                done = false;
                 want = item;
                 wantCount = n;
                 wantAt = System.currentTimeMillis();
                 LOG.info("Engineer: wants {} x{}", item, n);
+                save();
+            }
+            return;
+        }
+        if (DONE.matcher(s).find()) {
+            if (!done) {
+                if (want != null) upgraded(); // the last request was handed in while we weren't looking
+                want = null;
+                wantCount = 0;
+                left = 0;
+                done = true;
+                LOG.info("Engineer: nothing more to bring, the processor is fully upgraded");
                 save();
             }
             return;
@@ -93,7 +111,7 @@ public final class Engineer {
                 if (!m.find()) continue;
                 int n = Integer.parseInt(m.group(1));
                 signAt = System.currentTimeMillis();
-                if (n != left) {
+                if (n != left && !done) { // done: the sign may still show the old count
                     if (left >= 0 && n > left) upgraded(); // went up: an upgrade we didn't see
                     LOG.info("Engineer: sign says {} deliveries left", n);
                     left = n;
@@ -119,6 +137,7 @@ public final class Engineer {
             upgradedAt = Long.parseLong(p.getProperty("upgradedAt", "0"));
             left = Integer.parseInt(p.getProperty("left", "-1"));
             signAt = Long.parseLong(p.getProperty("signAt", "0"));
+            done = Boolean.parseBoolean(p.getProperty("done", "false"));
             delivered.clear();
             for (String d : p.getProperty("delivered", "").split(";")) if (!d.isBlank()) delivered.add(d.strip());
         } catch (Exception e) {
@@ -136,6 +155,7 @@ public final class Engineer {
             p.setProperty("upgradedAt", "" + upgradedAt);
             p.setProperty("left", "" + left);
             p.setProperty("signAt", "" + signAt);
+            p.setProperty("done", "" + done);
             p.setProperty("delivered", String.join(";", delivered));
             Files.createDirectories(FILE.getParent());
             try (var out = Files.newOutputStream(FILE)) { p.store(out, "Mining Master: the Engineer's request"); }

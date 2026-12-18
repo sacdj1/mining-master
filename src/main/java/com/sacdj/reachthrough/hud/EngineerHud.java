@@ -80,7 +80,11 @@ public class EngineerHud extends HudElement {
     public void render(HudRenderer r) {
         Engineer.load();
         Rows rows = new Rows();
-        if (Engineer.want == null) {
+        if (Engineer.done) {
+            if (hideWhenNone.get() && !isInEditor()) { setSize(0, 0); return; }
+            rows.text("Engineer", TITLE);
+            rows.text("Nothing more to bring: the Processor is fully upgraded", READY);
+        } else if (Engineer.want == null) {
             if (hideWhenNone.get() && !isInEditor()) { setSize(0, 0); return; }
             rows.text("Engineer", TITLE);
             rows.text(Engineer.upgrades > 0 ? "Talk to him for the next request" : "Talk to the Engineer to see what he wants", StatusHud.OFF);
@@ -107,7 +111,8 @@ public class EngineerHud extends HudElement {
             if (bar.get()) rows.bar(need <= 0 ? 1 : (double) have / need, have >= need ? READY : SHORT);
             if (showAge.get() && Engineer.wantAt > 0) rows.text("Asked " + Backpacks.agoText(Engineer.wantAt), StatusHud.OFF);
         }
-        if (Engineer.left > 0) rows.text("Next upgrade in: " + Engineer.left + (Engineer.left == 1 ? " delivery" : " deliveries"), Engineer.left == 1 ? READY : StatusHud.INFO);
+        if (Engineer.done) { /* no deliveries left to count */ }
+        else if (Engineer.left > 0) rows.text("Next upgrade in: " + Engineer.left + (Engineer.left == 1 ? " delivery" : " deliveries"), Engineer.left == 1 ? READY : StatusHud.INFO);
         else if (Engineer.left < 0) rows.text("Deliveries left: walk past his sign", StatusHud.OFF);
         if (showDelivered.get() && !Engineer.delivered.isEmpty())
             rows.text("Handed in: " + String.join(", ", Engineer.delivered), StatusHud.OFF);
