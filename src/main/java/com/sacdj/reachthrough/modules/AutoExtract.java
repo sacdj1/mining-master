@@ -32,9 +32,9 @@ import java.util.regex.Pattern;
  * Extract Key: in a chest you opened yourself, press the key and everything not blacklisted moves into your
  * inventory, one stack at a time at a human pace. Never on its own, and nothing else:
  * only the menu that opens right after you right-click a listed block, only chest/barrel/shulker-style menus, never
- * menus with GUI filler panes or a skipped title (small-caps titles included).
+ * menus with GUI filler panes or a skipped title (small-caps titles included). Only on the Mining Masters plot.
  */
-@Works(Works.Where.Anywhere)
+@Works(Works.Where.MiningMasters)
 public class AutoExtract extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgBlacklist = settings.createGroup("Blacklist");
