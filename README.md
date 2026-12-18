@@ -59,3 +59,13 @@ Then build with JDK 25:
 ```
 
 The jar ends up in `build/libs/`.
+
+## Rules
+
+Mining Master is made to be used **within DiamondFire's rules and the rules of the Mining Masters plot** (owned by **Synfall** and **StardustGemini**). If the plot owners or DiamondFire ask for something to be changed or removed, it will be. You're responsible for how you use it.
+
+Mining Master isn't made by, or affiliated with, DiamondFire or the Mining Masters plot owners.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every change must follow DiamondFire's rules and the plot's rules, and every module must say where it works (⛏ / 🔥 / anywhere).

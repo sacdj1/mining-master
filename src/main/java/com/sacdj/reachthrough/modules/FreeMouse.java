@@ -13,6 +13,7 @@ import meteordevelopment.orbit.EventHandler;
  * camera doesn't turn, while the game keeps running. Minecraft won't grab it back (clicking the window, closing a
  * menu, refocusing) until this is turned off - bind a key to it.
  */
+@Works(Works.Where.Anywhere)
 public class FreeMouse extends Module {
     private static volatile boolean free;
 

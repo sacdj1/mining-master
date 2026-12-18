@@ -16,7 +16,7 @@ public class MuseumCommand extends Command {
     public void build(LiteralArgumentBuilder<ClientSuggestionProvider> builder) {
         builder.executes(ctx -> {
             int[] c = Modules.get().get(ItemInfo.class).museumCounts();
-            if (c[0] + c[1] == 0) info("Museum index is empty. Open the museum's Item Collection and flip through every page.");
+            if (c[0] + c[1] == 0) info("Museum index is empty. Open the museum's collections and flip through every page of each.");
             else info("Museum index: %d in the museum, %d not yet (%d total).", c[0], c[1], c[0] + c[1]);
             return SINGLE_SUCCESS;
         });

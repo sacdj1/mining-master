@@ -44,6 +44,13 @@ public class MuseumHud extends HudElement {
         .visible(donatable::get)
         .build());
 
+    private final Setting<Boolean> perCollection = sgGeneral.add(new BoolSetting.Builder()
+        .name("collections")
+        .description("A row per museum collection (one per mine): items in the museum / listed, from Item Info's index (flip through each collection's pages once). Locked collections show what unlocks them.")
+        .defaultValue(true)
+        .build()
+    );
+
     private final Setting<Boolean> hermit = sgGeneral.add(new BoolSetting.Builder()
         .name("hermit-score")
         .description("Also show your Hermit Score (from the Museum menu).")
@@ -100,6 +107,7 @@ public class MuseumHud extends HudElement {
         } else {
             rows.text("Museum: open the Museum menu once", StatusHud.WARN);
         }
+        if (perCollection.get()) collectionRows(rows, index ? ii : null);
         if (donatable.get() && Minecraft.getInstance().player != null) {
             if (!index) rows.text("Can donate: turn Item Info on", StatusHud.OFF);
             else {
@@ -109,6 +117,8 @@ public class MuseumHud extends HudElement {
                     ItemStack st = inv.getItem(i);
                     if (!st.isEmpty() && ii.museumMissing(st)) names.add(st.getHoverName().getString().trim());
                 }
+                for (ItemStack st : com.sacdj.reachthrough.Backpacks.carriedItems())
+                    if (ii.museumMissing(st)) names.add(st.getHoverName().getString().trim() + " (backpack)");
                 if (!names.isEmpty()) {
                     List<String> list = new ArrayList<>(names);
                     rows.text("Can donate (" + list.size() + "):", StatusHud.ALERT);
@@ -119,6 +129,42 @@ public class MuseumHud extends HudElement {
             }
         }
         rows.draw(this, r, shadow.get(), scale.get(), alignment.get());
+    }
+
+    private void collectionRows(Rows rows, ItemInfo ii) {
+        java.util.Map<String, int[]> counts = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (ii != null) counts.putAll(ii.museumByCollection());
+        // Artifacts have their own pages, but the Artifacts line above already counts them.
+        boolean artifactLine = MuseumProgress.get() != null && MuseumProgress.get().artifacts() >= 0;
+        if (artifactLine) { counts.remove("Artifact"); counts.remove("Artifacts"); }
+        List<MuseumProgress.Collection> open = new ArrayList<>(), locked = new ArrayList<>();
+        for (MuseumProgress.Collection c : MuseumProgress.collections()) (c.locked() ? locked : open).add(c);
+        // Items the pages didn't tag with a mine: with only one open mine, they're its items.
+        if (ii != null && open.size() == 1) {
+            int[] u = ii.museumUncategorized();
+            if (u[0] + u[1] > 0) counts.merge(open.get(0).name(), u, (a, b) -> new int[]{a[0] + b[0], a[1] + b[1]});
+        }
+        Set<String> shown = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (MuseumProgress.Collection c : open) {
+            if (artifactLine && c.name().toLowerCase(java.util.Locale.ROOT).startsWith("artifact")) continue;
+            shown.add(c.name());
+            collectionRow(rows, c.name(), counts.get(c.name()), ii != null);
+        }
+        // Collections the index knows about that the Collections menu hasn't listed (yet).
+        for (var e : counts.entrySet()) if (shown.add(e.getKey())) collectionRow(rows, e.getKey(), e.getValue(), true);
+        for (MuseumProgress.Collection c : locked)
+            rows.text("Locked mine" + (c.requirement().isEmpty() ? "" : ": needs " + c.requirement()), StatusHud.OFF);
+    }
+
+
+    private void collectionRow(Rows rows, String name, int[] c, boolean index) {
+        if (c == null) {
+            rows.text(name + (index ? ": flip through its pages once" : ""), StatusHud.OFF);
+            return;
+        }
+        int total = c[0] + c[1];
+        rows.text(name + " " + c[0] + "/" + total, c[1] == 0 ? StatusHud.ON : StatusHud.INFO);
+        if (bar.get() && total > 0) rows.bar((double) c[0] / total, BAR_FG);
     }
 
     private static String trim(double d) {

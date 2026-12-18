@@ -61,6 +61,7 @@ import java.util.regex.Pattern;
  * scale, alpha and colour mode (item colour, custom, rainbow, gradient, flashing, hue shift, by value).
  * DiamondFire data comes from the hypercube:* tags under PublicBukkitValues.
  */
+@Works(Works.Where.MiningMasters)
 public class ItemInfo extends Module {
     public enum Display { Always, OnKeypress, Off }
     public enum KeyMode { Hold, Toggle }
@@ -274,9 +275,59 @@ public class ItemInfo extends Module {
 
     private final Setting<Boolean> inContainers = sgGeneral.add(new BoolSetting.Builder()
         .name("in-menus")
-        .description("Marks and tints in inventories, chests and other menus.")
+        .description("Marks and tints in inventories, chests and other menus. Off = none in any menu (hotbar and HUD are separate).")
         .defaultValue(true)
         .build());
+
+    public enum MenuFilter { AllMenus, OnlyListed, AllExceptListed }
+
+    private final Setting<MenuFilter> menuFilter = sgGeneral.add(new EnumSetting.Builder<MenuFilter>()
+        .name("menu-filter")
+        .description("Which menus get marks and tints: all of them, only the menus in menu-titles, or every menu except those.")
+        .defaultValue(MenuFilter.AllMenus)
+        .visible(inContainers::get)
+        .build());
+
+    private final Setting<List<String>> menuTitles = sgGeneral.add(new StringListSetting.Builder()
+        .name("menu-titles")
+        .description("Menus for menu-filter, one per line, matched against the menu's title (any part of it, case ignored; regex works too). Your own inventory is \"Inventory\". E.g. Processor, Crafting Menu, Collection.")
+        .defaultValue(new ArrayList<>())
+        .visible(() -> inContainers.get() && menuFilter.get() != MenuFilter.AllMenus)
+        .build());
+
+    /** True while a menu slot (or the item on the cursor) is being drawn: set from AbstractContainerScreenMixin. */
+    public static boolean drawingMenuSlot;
+
+    private String menuOkTitle;
+    private boolean menuOkCache;
+
+    /** Marks and tints allowed in the menu that's open now (in-menus + menu-filter). */
+    private boolean menuAllowed() {
+        if (!inContainers.get()) return false;
+        if (menuFilter.get() == MenuFilter.AllMenus) return true;
+        var scr = net.minecraft.client.Minecraft.getInstance().gui.screen();
+        if (scr == null) return true;
+        String title = scr instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen
+            || scr instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
+            ? "Inventory" : scr.getTitle().getString().replaceAll("\\p{Cf}", "").strip();
+        String key = title + "\u0000" + menuFilter.get() + "\u0000" + menuTitles.get();
+        if (key.equals(menuOkTitle)) return menuOkCache;
+        boolean listed = false;
+        String low = title.toLowerCase(Locale.ROOT);
+        for (String line : menuTitles.get()) {
+            String t = line.strip();
+            if (t.isEmpty()) continue;
+            if (low.contains(t.toLowerCase(Locale.ROOT))) { listed = true; break; }
+            try {
+                if (java.util.regex.Pattern.compile("(?i)" + t).matcher(title).find()) { listed = true; break; }
+            } catch (java.util.regex.PatternSyntaxException ignored) {
+                // plain text only
+            }
+        }
+        menuOkTitle = key;
+        menuOkCache = menuFilter.get() == MenuFilter.OnlyListed ? listed : !listed;
+        return menuOkCache;
+    }
 
     private final Setting<Boolean> inHotbar = sgGeneral.add(new BoolSetting.Builder()
         .name("in-hotbar")
@@ -526,6 +577,45 @@ public class ItemInfo extends Module {
         .visible(accSlots::on)
         .build());
 
+    private final Element backpackNumber = new Element("Backpack Number", "backpack-number", "A backpack's number (its menu's \"Backpack #N\"), learned the first time you open it.",
+        Display.Always, true, Anchor.BottomLeft, 0, ColorMode.Custom, new SettingColor(255, 210, 120), new SettingColor(255, 160, 60), 255);
+
+    private final Setting<String> backpackNumberFormat = backpackNumber.group.add(new StringSetting.Builder()
+        .name("backpack-number-format")
+        .description("Text for the mark; {n} = the backpack's number (e.g. \"#{n}\", \"{n}\").")
+        .defaultValue("#{n}")
+        .visible(backpackNumber::on)
+        .build());
+
+    private final Element upgradePoints = new Element("Upgrade Points", "upgrade-points", "The museum's Upgrades item: the upgrade points you have to spend (its \"Current\" lore line).",
+        Display.Always, true, Anchor.BottomRight, 0, ColorMode.Custom, new SettingColor(166, 114, 204), new SettingColor(204, 81, 118), 255);
+
+    private final Setting<String> upgradePointsFormat = upgradePoints.group.add(new StringSetting.Builder()
+        .name("upgrade-points-format")
+        .description("Text for the mark; {n} = points you can spend, {total} = points earned in all (e.g. \"{n}\", \"{n}/{total}\", \"{n}\uD83E\uDDEA\").")
+        .defaultValue("{n}")
+        .visible(upgradePoints::on)
+        .build());
+
+    private static final Pattern UPGRADE_CURRENT = Pattern.compile("(?i)\\bcurrent:\\s*([\\d,]+)");
+    private static final Pattern UPGRADE_TOTAL = Pattern.compile("(?i)\\btotal:\\s*([\\d,]+)");
+
+    /** {current, total} from the Upgrades item's lore, or null if this isn't it. */
+    private static int[] upgradePoints(ItemStack stack, ItemLore lore) {
+        if (lore == null) return null;
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        boolean tagged = data != null && data.copyTag().getCompoundOrEmpty("PublicBukkitValues").contains("hypercube:upgrade-menu");
+        if (!tagged && !stack.getHoverName().getString().trim().equalsIgnoreCase("Upgrades")) return null;
+        int cur = -1, tot = -1;
+        for (Component l : lore.lines()) {
+            String t = l.getString();
+            java.util.regex.Matcher mm;
+            if ((mm = UPGRADE_CURRENT.matcher(t)).find()) cur = Integer.parseInt(mm.group(1).replace(",", ""));
+            else if ((mm = UPGRADE_TOTAL.matcher(t)).find()) tot = Integer.parseInt(mm.group(1).replace(",", ""));
+        }
+        return cur < 0 ? null : new int[] {cur, tot};
+    }
+
     private final Element category = new Element("Category Mark", "category", "A symbol for the item's category (tool, armor...).",
         Display.Off, true, Anchor.MiddleRight, 0, ColorMode.Custom, new SettingColor(200, 200, 200), new SettingColor(255, 255, 255), 255);
 
@@ -548,8 +638,8 @@ public class ItemInfo extends Module {
 
     private final Setting<String> nameColorMenus = background.group.add(new StringSetting.Builder()
         .name("name-color-menus")
-        .description("RarityOnly: in menus whose title matches this regex, items without a rarity still get their name colour (e.g. the museum's Item Collection pages). Empty = never.")
-        .defaultValue("(?i)item collection")
+        .description("RarityOnly: in menus whose title matches this regex, items without a rarity still get their name colour (e.g. the museum's collection pages). Empty = never.")
+        .defaultValue("(?i)\\bcollection\\b")
         .visible(() -> background.on() && bgSource.get() == BgSource.RarityOnly)
         .build());
 
@@ -586,17 +676,46 @@ public class ItemInfo extends Module {
     private final Element museumFrame = new Element("Museum Frame", "museum-frame", "Items you haven't put in the museum yet: a frame around the slot.",
         Display.Off, false, null, 0, ColorMode.Flashing, new SettingColor(255, 70, 70), new SettingColor(255, 200, 60), 200);
 
+    private final SettingGroup sgWorth = settings.createGroup("Gear Worth");
+
+    private final Setting<Boolean> gearWorth = sgWorth.add(new BoolSetting.Builder()
+        .name("gear-worth")
+        .description("Items with no sell value of their own (pickaxes, armour, accessories...) get a worth: what their recipe costs - materials plus the item it upgrades, all the way down - plus their enchants and modifiers below. Shown on the tooltip and the value mark. Material values are learned from every item you see; recipes from the recipe menus.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> gearInTotals = sgWorth.add(new BoolSetting.Builder()
+        .name("count-gear-in-totals")
+        .description("Add gear worth to the inventory and menu totals (Money HUD, menu total, Discord status). Off = totals only count what sells.")
+        .defaultValue(false)
+        .visible(gearWorth::get)
+        .build());
+
+    private final Setting<List<String>> enchantValues = sgWorth.add(new StringListSetting.Builder()
+        .name("enchant-values")
+        .description("What an enchant adds per level: \"fortune = 250\" (the name as in the item data, e.g. fortune). Unlisted enchants add nothing.")
+        .defaultValue(new ArrayList<>())
+        .visible(gearWorth::get)
+        .build());
+
+    private final Setting<List<String>> modifierValues = sgWorth.add(new StringListSetting.Builder()
+        .name("modifier-values")
+        .description("What a modifier adds: \"regex = value\", checked against each modifier line Item Info finds (see Detection). First match per modifier counts.")
+        .defaultValue(new ArrayList<>())
+        .visible(gearWorth::get)
+        .build());
+
     private final SettingGroup sgMuseum = settings.createGroup("Museum Index");
 
     private final Setting<Boolean> museumIndex = sgMuseum.add(new BoolSetting.Builder()
         .name("index-when-in-museum-gui")
-        .description("While a menu whose title matches museum-title-regex is open (the Item Collection pages), remember which items it shows as discovered and which as undiscovered. Only items it listed as undiscovered get marked - so tools, utilities etc. never do. Flip through every page once. Saved per server.")
+        .description("While a menu whose title matches museum-title-regex is open (the collection pages, e.g. Valley Mine Collection), remember which items it shows as discovered and which as undiscovered, and which collection they're in. Only items it listed as undiscovered get marked - so tools, utilities etc. never do. Flip through every page of each collection once. Saved per server.")
         .defaultValue(true)
         .build());
 
     private final Setting<String> museumTitle = sgMuseum.add(new StringSetting.Builder()
         .name("museum-title-regex")
-        .defaultValue("(?i)item collection")
+        .defaultValue("(?i)\\bcollection\\b")
         .visible(museumIndex::get)
         .build());
 
@@ -614,6 +733,13 @@ public class ItemInfo extends Module {
         .visible(museumIndex::get)
         .build());
 
+    private final Setting<Boolean> museumArtifacts = sgMuseum.add(new BoolSetting.Builder()
+        .name("artifacts-count-as-missing")
+        .description("An artifact (an item with the hypercube:artifact tag) that the collection pages never listed as in the museum is marked as not in the museum yet. The pages don't name the artifacts you haven't found, so they would otherwise never be marked. Needs the collection pages flipped through once.")
+        .defaultValue(true)
+        .visible(museumIndex::get)
+        .build());
+
     private final Setting<String> museumSubmitted = sgMuseum.add(new StringSetting.Builder()
         .name("museum-submitted-regex")
         .description("The server's chat message when you redeem an item into the museum; group 1 = the item name. That item is marked as in the museum right away. Empty = off.")
@@ -626,10 +752,25 @@ public class ItemInfo extends Module {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> museumToast = sgMuseum.add(new BoolSetting.Builder()
+        .name("museum-toast")
+        .description("Show a toast (popup in the corner, with the item's icon) when an item you haven't donated lands in your inventory (once per item per session).")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Integer> museumToastSeconds = sgMuseum.add(new IntSetting.Builder()
+        .name("museum-toast-seconds")
+        .description("How long the toast stays up.")
+        .defaultValue(5)
+        .range(1, 30)
+        .sliderRange(1, 15)
+        .visible(museumToast::get)
+        .build());
+
     private final Setting<Boolean> museumAlertSound = sgMuseum.add(new BoolSetting.Builder()
         .name("museum-alert-sound")
         .defaultValue(true)
-        .visible(museumAlert::get)
+        .visible(() -> museumAlert.get() || museumToast.get())
         .build());
 
     // ------------------------------------------------------------------ Custom lore badges
@@ -656,86 +797,6 @@ public class ItemInfo extends Module {
 
     // ------------------------------------------------------------------ Tooltip
 
-    private final SettingGroup sgMenuTotal = settings.createGroup("Menu Total");
-
-    public enum TotalPos { Above, Below, TitleRow }
-
-    private final Setting<Boolean> menuTotal = sgMenuTotal.add(new BoolSetting.Builder()
-        .name("menu-total")
-        .description("In menus whose title matches menu-total-regex (the Sell Items menu), show what everything you've put in is worth.")
-        .defaultValue(true)
-        .build()
-    );
-
-    private final Setting<String> menuTotalRegex = sgMenuTotal.add(new StringSetting.Builder()
-        .name("menu-total-regex")
-        .description("Menu titles that get the total (regex).")
-        .defaultValue("(?i)sell items")
-        .visible(menuTotal::get)
-        .build()
-    );
-
-    private final Setting<String> menuTotalFormat = sgMenuTotal.add(new StringSetting.Builder()
-        .name("menu-total-format")
-        .description("{total} = full amount, {short} = 15.2k style, {items} = item count, {stacks} = filled slots.")
-        .defaultValue("Sell value: {total}  ({items} items)")
-        .visible(menuTotal::get)
-        .build()
-    );
-
-    private final Setting<TotalPos> menuTotalPos = sgMenuTotal.add(new EnumSetting.Builder<TotalPos>()
-        .name("menu-total-position")
-        .description("Above or below the menu, or on the title row (right side).")
-        .defaultValue(TotalPos.Above)
-        .visible(menuTotal::get)
-        .build()
-    );
-
-    private final Setting<SettingColor> menuTotalColor = sgMenuTotal.add(new ColorSetting.Builder()
-        .name("menu-total-color")
-        .defaultValue(new SettingColor(255, 230, 90, 255))
-        .visible(menuTotal::get)
-        .build()
-    );
-
-    private final Setting<Boolean> menuTotalHideEmpty = sgMenuTotal.add(new BoolSetting.Builder()
-        .name("hide-when-empty")
-        .description("Don't show the total while nothing worth money is in the menu.")
-        .defaultValue(false)
-        .visible(menuTotal::get)
-        .build()
-    );
-
-    private final Setting<Boolean> menuPurse = sgMenuTotal.add(new BoolSetting.Builder()
-        .name("menu-purse")
-        .description("In the same menus, also show the money in your purse (read from the sidebar / tab list).")
-        .defaultValue(true)
-        .build()
-    );
-
-    private final Setting<String> menuPurseFormat = sgMenuTotal.add(new StringSetting.Builder()
-        .name("menu-purse-format")
-        .description("{purse} = your purse, {short} = 15.2k style, {after} = purse + the menu's sell value, {aftershort} = that in 15.2k style.")
-        .defaultValue("Purse: {purse}  \u2192  {after} after selling")
-        .visible(menuPurse::get)
-        .build()
-    );
-
-    private final Setting<String> menuPurseLabel = sgMenuTotal.add(new StringSetting.Builder()
-        .name("menu-purse-label")
-        .description("Text in front of your money on the sidebar / tab list line, e.g. \"Purse\". Empty = the first \u00A2 amount.")
-        .defaultValue("")
-        .visible(menuPurse::get)
-        .build()
-    );
-
-    private final Setting<SettingColor> menuPurseColor = sgMenuTotal.add(new ColorSetting.Builder()
-        .name("menu-purse-color")
-        .defaultValue(new SettingColor(120, 230, 120, 255))
-        .visible(menuPurse::get)
-        .build()
-    );
-
     private final SettingGroup sgTooltip = settings.createGroup("Tooltip");
 
     private final Setting<Keybind> tooltipKey = sgTooltip.add(new KeybindSetting.Builder()
@@ -758,6 +819,13 @@ public class ItemInfo extends Module {
     private final Setting<Display> tSummary = tip("summary", "Rarity (with number) and category.", Display.Always);
     private final Setting<Display> tValue = tip("value", "Value per item and for the stack.", Display.Always);
     private final Setting<Display> tProcessing = tip("processing", "Processor outputs with their real odds and the process time.", Display.Always);
+
+    private final Setting<Boolean> processingIcons = sgTooltip.add(new BoolSetting.Builder()
+        .name("processing-output-icons")
+        .description("Under the processing lines, show what each output looks like (its item icon, with the odds under it). Outputs you've never seen show \"?\".")
+        .defaultValue(true)
+        .visible(() -> tProcessing.get() != Display.Off)
+        .build());
     private final Setting<Boolean> revealHidden = sgTooltip.add(new BoolSetting.Builder()
         .name("reveal-hidden-outputs")
         .description("Name the processing outputs the server shows as ??? (they're in the item's data).")
@@ -968,6 +1036,8 @@ public class ItemInfo extends Module {
     // ================================================================== Museum index
 
     private final Set<String> donated = new TreeSet<>(), missing = new TreeSet<>();
+    /** Item -> the museum collection (mine) it's listed in, when known. */
+    private final Map<String, String> museumCollection = new java.util.HashMap<>();
     private final Set<String> alerted = new HashSet<>();
     private String museumServer = null;
     private int museumTicks;
@@ -994,13 +1064,19 @@ public class ItemInfo extends Module {
         museumServer = server;
         donated.clear();
         missing.clear();
+        museumCollection.clear();
         alerted.clear();
         try {
             Path f = museumFile(server);
             if (Files.exists(f)) for (String l : Files.readAllLines(f, StandardCharsets.UTF_8)) {
                 if (l.length() < 2) continue;
-                if (l.charAt(0) == '+') donated.add(l.substring(1).trim());
-                else if (l.charAt(0) == '-') missing.add(l.substring(1).trim());
+                // "+name" or "+name<TAB>collection"
+                String[] parts = l.substring(1).split("\t", 2);
+                String k = parts[0].trim();
+                if (l.charAt(0) == '+') donated.add(k);
+                else if (l.charAt(0) == '-') missing.add(k);
+                else continue;
+                if (parts.length == 2 && !parts[1].isBlank()) museumCollection.put(k, parts[1].trim());
             }
         } catch (Exception ignored) {}
     }
@@ -1012,11 +1088,34 @@ public class ItemInfo extends Module {
             Path f = museumFile(museumServer);
             Files.createDirectories(f.getParent());
             List<String> out = new ArrayList<>();
-            out.add("# Item Info museum index: + in the museum, - not yet. Item names, lower case.");
-            for (String d : donated) out.add("+" + d);
-            for (String d : missing) out.add("-" + d);
+            out.add("# Item Info museum index: + in the museum, - not yet. Item names, lower case, then a tab and the collection if known.");
+            for (String d : donated) out.add("+" + d + collectionSuffix(d));
+            for (String d : missing) out.add("-" + d + collectionSuffix(d));
             Files.write(f, out, StandardCharsets.UTF_8);
         } catch (Exception ignored) {}
+    }
+
+    private String collectionSuffix(String k) {
+        String c = museumCollection.get(k);
+        return c == null ? "" : "\t" + c;
+    }
+
+    /** Per collection: {in the museum, not yet}, for the items whose collection is known. Insertion-ordered by name. */
+    public Map<String, int[]> museumByCollection() {
+        loadMuseum();
+        Map<String, int[]> out = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (String d : donated) { String c = museumCollection.get(d); if (c != null) out.computeIfAbsent(c, x -> new int[2])[0]++; }
+        for (String d : missing) { String c = museumCollection.get(d); if (c != null) out.computeIfAbsent(c, x -> new int[2])[1]++; }
+        return out;
+    }
+
+    /** Museum index items with no known collection: {donated, missing}. */
+    public int[] museumUncategorized() {
+        loadMuseum();
+        int[] out = new int[2];
+        for (String d : donated) if (!museumCollection.containsKey(d)) out[0]++;
+        for (String d : missing) if (!museumCollection.containsKey(d)) out[1]++;
+        return out;
     }
 
     /** For the museum HUD: this item is listed as not in the museum yet. */
@@ -1027,45 +1126,89 @@ public class ItemInfo extends Module {
 
     /** The museum pages listed this item as undiscovered. */
     private boolean notInMuseum(ItemStack stack) {
-        if (missing.isEmpty()) return false;
+        if (missing.isEmpty() && donated.isEmpty()) return false;
         String k = museumKey(stack);
-        return k != null && missing.contains(k);
+        if (k == null) return false;
+        if (missing.contains(k)) return true;
+        // Undiscovered artifacts aren't named on the pages: an artifact that isn't listed as donated is missing.
+        if (!museumArtifacts.get() || donated.isEmpty() || donated.contains(k)) return false;
+        Df d = cached(stack).df;
+        return d != null && d.artifact;
     }
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
         if (mc.player == null) return;
         tickFind();
+        com.sacdj.reachthrough.ItemWorth.tick();
+        com.sacdj.reachthrough.ItemLooks.tick();
         loadMuseum();
         if (++museumTicks % 10 != 0) return;
 
         if (museumIndex.get() && mc.gui.screen() instanceof AbstractContainerScreen<?> scr && matches(museumTitle.get(), scr.getTitle().getString())) {
             Pattern miss = compile(museumMissing.get()), done = compile(museumDone.get());
+            String col = com.sacdj.reachthrough.MuseumProgress.currentCollection(scr.getTitle().getString());
             var pinv = mc.player.getInventory();
             for (Slot sl : scr.getMenu().slots) {
                 if (sl.container == pinv || !sl.hasItem()) continue;
                 ItemStack st = sl.getItem();
                 String k = museumKey(st);
                 if (k == null) continue;
+                boolean listed = false;
                 if (miss != null && loreMatches(st, miss)) {
                     if (missing.add(k) | donated.remove(k)) museumDirty = true;
+                    listed = true;
                 } else if (done != null && loreMatches(st, done)) {
                     if (donated.add(k) | missing.remove(k)) museumDirty = true;
+                    listed = true;
                 }
+                if (listed && col != null && !col.equals(museumCollection.put(k, col))) museumDirty = true;
             }
             if (museumDirty) saveMuseum();
         }
 
-        if (museumAlert.get() && !missing.isEmpty()) {
+        if ((museumAlert.get() || museumToast.get()) && !(missing.isEmpty() && donated.isEmpty())) {
             var pinv = mc.player.getInventory();
             for (int i = 0; i < pinv.getContainerSize(); i++) {
                 ItemStack st = pinv.getItem(i);
                 if (st.isEmpty() || !notInMuseum(st)) continue;
                 if (!alerted.add(museumKey(st))) continue;
-                info(Component.literal("Not in the museum yet: ").withStyle(ChatFormatting.RED).append(st.getHoverName().copy()));
+                if (museumAlert.get()) info(Component.literal("Not in the museum yet: ").withStyle(ChatFormatting.RED).append(st.getHoverName().copy()));
+                if (museumToast.get()) {
+                    Df d = cached(st).df;
+                    var toast = new meteordevelopment.meteorclient.utils.render.MeteorToast.Builder("Not in the museum yet")
+                        .icon(st.getItem()).text(st.getHoverName().getString() + (d != null && d.artifact ? " (artifact)" : ""))
+                        .duration(museumToastSeconds.get() * 1000L).build();
+                    // the toast only takes a plain item: show the real one (DF items are re-skinned sticks, scutes...)
+                    try {
+                        var f = toast.getClass().getDeclaredField("icon");
+                        f.setAccessible(true);
+                        f.set(toast, st.copyWithCount(1));
+                    } catch (Throwable ignored) {}
+                    mc.gui.toastManager().addToast(toast);
+                }
                 if (museumAlertSound.get()) mc.player.playSound(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(), 0.8f, 1.4f);
             }
         }
+    }
+
+    /** Processor outputs as item icons in the tooltip. */
+    @EventHandler
+    private void onTooltipData(meteordevelopment.meteorclient.events.render.TooltipDataEvent event) {
+        if (event.tooltipData != null || event.itemStack == null || !processingIcons.get() || !tipShown(tProcessing)) return;
+        Df d = cached(event.itemStack).df;
+        if (d == null || d.outputs.isEmpty()) return;
+        List<com.sacdj.reachthrough.tooltip.OutputsTooltip.Cell> cells = new ArrayList<>();
+        for (String[] o : d.outputs) {
+            double n = parse(o[2]);
+            boolean hidden = n > 1 && !revealHidden.get();
+            ItemStack look = hidden ? null : com.sacdj.reachthrough.ItemLooks.get(o[0]);
+            int count = (int) Math.max(1, Math.round(parse(o[1])));
+            if (look != null && count > 1) look = look.copyWithCount(count);
+            String label = n <= 1 ? "100%" : pct(100 / n);
+            cells.add(new com.sacdj.reachthrough.tooltip.OutputsTooltip.Cell(look, label, n <= 1 ? 0xFFAAAAAA : 0xFFFF55FF));
+        }
+        event.tooltipData = new com.sacdj.reachthrough.tooltip.OutputsTooltip(cells);
     }
 
     /** "Successfully Submitted X to the Museum." -> X is in the museum now. */
@@ -1118,6 +1261,7 @@ public class ItemInfo extends Module {
         loadMuseum();
         donated.clear();
         missing.clear();
+        museumCollection.clear();
         alerted.clear();
         museumDirty = true;
         saveMuseum();
@@ -1163,6 +1307,20 @@ public class ItemInfo extends Module {
                 String s = "Value: " + money(d.value);
                 if (stack.getCount() > 1) s += " ×" + stack.getCount() + " = " + money(d.value * stack.getCount());
                 event.appendEnd(Component.literal("▸ " + s).withStyle(ChatFormatting.GOLD));
+            }
+            GearWorth gw = tipShown(tValue) ? gearWorth(stack, d) : null;
+            if (gw != null) {
+                String s = "Worth: " + (gw.missing().isEmpty() ? "" : "≥ ") + money(gw.total());
+                if (gw.recipe() > 0 && gw.extras() > 0) s += " (recipe " + money(gw.recipe()) + " + enchants/modifiers " + money(gw.extras()) + ")";
+                else if (gw.recipe() > 0) s += " (recipe)";
+                else s += " (enchants/modifiers)";
+                if (stack.getCount() > 1) s += " ×" + stack.getCount() + " = " + money(gw.total() * stack.getCount());
+                event.appendEnd(Component.literal("▸ " + s).withStyle(ChatFormatting.GOLD));
+                if (!gw.missing().isEmpty()) {
+                    List<String> miss = gw.missing();
+                    String list = String.join(", ", miss.subList(0, Math.min(5, miss.size()))) + (miss.size() > 5 ? " +" + (miss.size() - 5) : "");
+                    event.appendEnd(Component.literal("   no value known yet: " + list).withStyle(ChatFormatting.DARK_GRAY));
+                }
             }
             if (!d.outputs.isEmpty() && tipShown(tProcessing)) {
                 String head = "⚙ Processing";
@@ -1269,9 +1427,12 @@ public class ItemInfo extends Module {
     /** Sell-menu total. Called from extractLabels, so (0,0) is the menu's top-left corner. */
     public static void drawMenuTotal(GuiGraphicsExtractor g, Font font, AbstractContainerScreen<?> scr, int imageWidth, int imageHeight, int titleY) {
         ItemInfo ii = instance();
-        if (ii == null || !ii.isActive() || ii.mc.player == null) return;
-        if (!ii.menuTotal.get() && !ii.menuPurse.get()) return;
-        if (!matches(ii.menuTotalRegex.get(), scr.getTitle().getString())) return;
+        if (ii == null || GuiHelpers.active() == null || ii.mc.player == null) return;
+        if (!matches(GuiHelpers.s().menuTotalRegex.get(), scr.getTitle().getString())) {
+            drawShopPurse(ii, g, font, scr, imageWidth, imageHeight);
+            return;
+        }
+        if (!GuiHelpers.s().menuTotal.get() && !GuiHelpers.s().menuPurse.get()) return;
         double total = 0;
         int items = 0, stacks = 0;
         var pinv = ii.mc.player.getInventory();
@@ -1286,36 +1447,102 @@ public class ItemInfo extends Module {
         // Lines from the menu outwards: [0] sits next to the menu, [1] one row further away.
         java.util.List<String> texts = new java.util.ArrayList<>();
         java.util.List<Integer> colors = new java.util.ArrayList<>();
-        boolean totalShown = ii.menuTotal.get() && !(total <= 0 && ii.menuTotalHideEmpty.get());
+        boolean totalShown = GuiHelpers.s().menuTotal.get() && !(total <= 0 && GuiHelpers.s().menuTotalHideEmpty.get());
         if (totalShown) {
-            texts.add(ii.menuTotalFormat.get().replace("{total}", money(total)).replace("{short}", shortMoney(total))
+            texts.add(GuiHelpers.s().menuTotalFormat.get().replace("{total}", money(total)).replace("{short}", shortMoney(total))
                 .replace("{items}", Integer.toString(items)).replace("{stacks}", Integer.toString(stacks)));
-            colors.add(ii.menuTotalColor.get().getPacked());
+            colors.add(GuiHelpers.s().menuTotalColor.get().getPacked());
         }
-        if (ii.menuPurse.get()) {
-            Double purse = com.sacdj.reachthrough.Purse.read(ii.menuPurseLabel.get(), com.sacdj.reachthrough.Purse.Source.Both);
+        if (GuiHelpers.s().menuPurse.get()) {
+            Double purse = com.sacdj.reachthrough.Purse.read(GuiHelpers.s().menuPurseLabel.get(), com.sacdj.reachthrough.Purse.Source.Both);
             String text = purse == null ? "Purse: not found (set menu-purse-label)"
-                : ii.menuPurseFormat.get().replace("{purse}", money(purse)).replace("{short}", shortMoney(purse))
+                : GuiHelpers.s().menuPurseFormat.get().replace("{purse}", money(purse)).replace("{short}", shortMoney(purse))
                     .replace("{after}", money(purse + total)).replace("{aftershort}", shortMoney(purse + total));
             texts.add(text);
-            colors.add(ii.menuPurseColor.get().getPacked());
+            colors.add(GuiHelpers.s().menuPurseColor.get().getPacked());
         }
-        TotalPos pos = ii.menuTotalPos.get();
+        GuiHelpers.TotalPos pos = GuiHelpers.s().menuTotalPos.get();
         int row = font.lineHeight + 4;
         for (int i = 0; i < texts.size(); i++) {
             String text = texts.get(i);
             int w = font.width(text);
             int x, y;
-            boolean titleRow = pos == TotalPos.TitleRow && i == 0 && totalShown;
+            boolean titleRow = pos == GuiHelpers.TotalPos.TitleRow && i == 0 && totalShown;
             if (titleRow) { x = imageWidth - 8 - w; y = titleY; }
-            else if (pos == TotalPos.Below) { x = (imageWidth - w) / 2; y = imageHeight + 4 + i * row; }
+            else if (pos == GuiHelpers.TotalPos.Below) { x = (imageWidth - w) / 2; y = imageHeight + 4 + i * row; }
             else {
-                int k = pos == TotalPos.TitleRow && totalShown ? i - 1 : i; // TitleRow: the purse takes the spot above the menu
+                int k = pos == GuiHelpers.TotalPos.TitleRow && totalShown ? i - 1 : i; // TitleRow: the purse takes the spot above the menu
                 x = (imageWidth - w) / 2; y = -12 - k * row;
             }
             if (!titleRow) g.fill(x - 3, y - 2, x + w + 3, y + font.lineHeight, 0xB0000000);
             g.text(font, text, x, y, colors.get(i), true);
         }
+    }
+
+    private static final Pattern MONEY = Pattern.compile("(\\d[\\d,]*(?:\\.\\d+)?)\\s*([kKmM]?)\\s*\u00A2");
+    private static Object shopScreen;
+    private static boolean shopIs;
+    private static long shopCheckedAt;
+
+    /** The price on an item (first price-lore-regex line's \u00A2 amount), or -1. */
+    private double price(ItemStack st, Pattern p) {
+        if (p == null || st.isEmpty()) return -1;
+        ItemLore lore = st.get(DataComponents.LORE);
+        if (lore == null) return -1;
+        for (Component l : lore.lines()) {
+            String t = l.getString();
+            if (!p.matcher(t).find()) continue;
+            Matcher m = MONEY.matcher(t);
+            if (!m.find()) continue;
+            try {
+                double v = Double.parseDouble(m.group(1).replace(",", ""));
+                String suf = m.group(2).toLowerCase(Locale.ROOT);
+                return suf.equals("k") ? v * 1_000 : suf.equals("m") ? v * 1_000_000 : v;
+            } catch (NumberFormatException ignored) {}
+        }
+        return -1;
+    }
+
+    /** Purse above any menu where something can be bought. */
+    private static void drawShopPurse(ItemInfo ii, GuiGraphicsExtractor g, Font font, AbstractContainerScreen<?> scr, int imageWidth, int imageHeight) {
+        if (!GuiHelpers.s().shopPurse.get() || scr instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) return;
+        Pattern priceP = compile(GuiHelpers.s().priceLoreRegex.get());
+        var pinv = ii.mc.player.getInventory();
+        long now = System.currentTimeMillis();
+        if (shopScreen != scr || now - shopCheckedAt > 500) {
+            shopScreen = scr;
+            shopCheckedAt = now;
+            shopIs = matches(GuiHelpers.s().shopTitleRegex.get(), scr.getTitle().getString());
+            if (!shopIs) for (Slot sl : scr.getMenu().slots) {
+                if (sl.container == pinv || !sl.hasItem()) continue;
+                if (ii.price(sl.getItem(), priceP) >= 0) { shopIs = true; break; }
+            }
+        }
+        if (!shopIs) return;
+        Double purse = com.sacdj.reachthrough.Purse.read(GuiHelpers.s().menuPurseLabel.get(), com.sacdj.reachthrough.Purse.Source.Both);
+        String text;
+        int color = GuiHelpers.s().menuPurseColor.get().getPacked();
+        if (purse == null) text = "Purse: not found (set menu-purse-label)";
+        else {
+            text = GuiHelpers.s().shopPurseFormat.get().replace("{purse}", money(purse)).replace("{short}", shortMoney(purse));
+            Slot h = ((com.sacdj.reachthrough.mixin.AbstractContainerScreenAccessor) scr).reachthrough$hoveredSlot();
+            double price = h != null && h.hasItem() && h.container != pinv ? ii.price(h.getItem(), priceP) : -1;
+            if (price >= 0) {
+                double after = purse - price;
+                text += GuiHelpers.s().shopAfterFormat.get().replace("{price}", money(price)).replace("{after}", money(after)).replace("{aftershort}", shortMoney(after));
+                if (after < 0) color = 0xFFFF5555;
+            }
+        }
+        int w = font.width(text);
+        int x = (imageWidth - w) / 2, y = GuiHelpers.s().menuTotalPos.get() == GuiHelpers.TotalPos.Below ? imageHeight + 4 : -12;
+        g.fill(x - 3, y - 2, x + w + 3, y + font.lineHeight, 0xB0000000);
+        g.text(font, text, x, y, color, true);
+    }
+
+    /** Item Info's reveal-hidden setting: show the names of chance outputs instead of ???. */
+    public static boolean revealHiddenOutputs() {
+        ItemInfo ii = instance();
+        return ii != null && ii.revealHidden.get();
     }
 
     public static boolean hotbarBackgrounds() {
@@ -1331,7 +1558,7 @@ public class ItemInfo extends Module {
     public static void drawSlotBackground(GuiGraphicsExtractor g, Slot slot) {
         ItemInfo m = instance();
         if (m == null || !slot.hasItem()) return;
-        if (m.inContainers.get()) drawBackground(g, slot.getItem(), slot.x, slot.y);
+        if (m.menuAllowed()) drawBackground(g, slot.getItem(), slot.x, slot.y);
         if (m.isActive()) m.drawFind(g, slot);
     }
 
@@ -1365,6 +1592,7 @@ public class ItemInfo extends Module {
     public static void drawBackground(GuiGraphicsExtractor g, ItemStack stack, int x, int y) {
         ItemInfo m = instance();
         if (m == null || !m.isActive() || stack == null || stack.isEmpty() || m.hiddenWhileHeld()) return;
+        if (com.sacdj.reachthrough.ItemSearch.hides(stack)) return;
         Cached c = m.cached(stack);
         if (!m.rarityOk(c.df)) return;
         if (m.background.shown()) {
@@ -1390,18 +1618,32 @@ public class ItemInfo extends Module {
     public static void drawBadges(GuiGraphicsExtractor g, Font font, ItemStack stack, int x, int y) {
         ItemInfo m = instance();
         if (m == null || !m.isActive() || stack.isEmpty() || m.hiddenWhileHeld()) return;
+        // The Upgrades mark shows in the Museum menu even when the menu filter leaves that menu out.
+        boolean onlyUpgrade = drawingMenuSlot && !m.menuAllowed();
+        if (onlyUpgrade && m.cached(stack).upgrade == null) return;
+        if (com.sacdj.reachthrough.ItemSearch.hides(stack)) return; // .items search on: only matches keep their marks
         Cached c = m.cached(stack);
         List<Mark> marks = new ArrayList<>(c.rules.size() + 7);
-        if (m.custom.shown()) {
+        if (m.custom.shown() && !onlyUpgrade) {
             float cs = m.overrideScale.get() ? m.overrideScaleValue.get().floatValue() : m.customScale.get().floatValue();
             for (Rule r : c.rules) marks.add(new Mark(r.anchor, 0, cs, r.text,
                 (m.custom.alpha() << 24) | (r.color != null ? r.color : m.custom.rgb(c.df != null ? c.df.color : c.plainColor, null))));
         }
-        Df d = c.df;
+        Df d = onlyUpgrade ? null : c.df;
+        if (m.backpackNumber.shown() && !onlyUpgrade) {
+            int n = com.sacdj.reachthrough.Backpacks.number(stack);
+            if (n >= 0) marks.add(m.mark(m.backpackNumber, m.backpackNumberFormat.get().replace("{n}", String.valueOf(n)), d != null ? d.color : c.plainColor, null));
+        }
+        if (c.upgrade != null && m.upgradePoints.shown()) {
+            String tot = c.upgrade[1] >= 0 ? String.valueOf(c.upgrade[1]) : "?";
+            marks.add(m.mark(m.upgradePoints, m.upgradePointsFormat.get().replace("{n}", String.valueOf(c.upgrade[0])).replace("{total}", tot), c.plainColor, null));
+        }
         if (d != null && m.rarityOk(d)) {
             if (d.rarity > 0 && m.rarity.shown()) marks.add(m.mark(m.rarity, m.rarityLabelFor(d.rarity), d.color, null));
-            if (d.value > 0 && m.value.shown()) {
-                double v = d.value * (m.valueOf.get() == ValueOf.Stack ? stack.getCount() : 1);
+            GearWorth gw = d.value > 0 || !m.value.shown() ? null : m.gearWorth(stack, d);
+            double each = d.value > 0 ? d.value : gw != null ? gw.total() : 0;
+            if (each > 0 && m.value.shown()) {
+                double v = each * (m.valueOf.get() == ValueOf.Stack ? stack.getCount() : 1);
                 if (v >= m.valueMin.get() && (m.valueMax.get() <= 0 || v <= m.valueMax.get())) {
                     String t = (m.valueFormat.get() == ValueFormat.Short ? shortMoney(v) : String.format(Locale.ROOT, "%,d", Math.round(v))) + (m.valueCents.get() ? "¢" : "");
                     marks.add(m.mark(m.value, t, d.color, m.byValue(v)));
@@ -1501,7 +1743,24 @@ public class ItemInfo extends Module {
     public double valueOf(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return 0;
         Df d = cached(stack).df;
-        return d == null ? 0 : d.value;
+        if (d == null) return 0;
+        if (d.value > 0 || !gearInTotals.get()) return d.value;
+        GearWorth w = gearWorth(stack, d);
+        return w == null ? 0 : w.total();
+    }
+
+    /** recipe = through the recipe; extras = enchants + modifiers; missing = ingredients with no known value. */
+    private record GearWorth(double total, double recipe, double extras, List<String> missing) {}
+
+    /** Worth of an item that doesn't sell (only when gear-worth is on and there's something to count), else null. */
+    private GearWorth gearWorth(ItemStack stack, Df d) {
+        if (!gearWorth.get() || d.value > 0) return null;
+        var crafted = com.sacdj.reachthrough.ItemWorth.crafted(stack.getHoverName().getString());
+        double recipe = crafted == null ? 0 : crafted.total();
+        double extras = com.sacdj.reachthrough.ItemWorth.enchants(d.enchants, enchantValues.get())
+            + com.sacdj.reachthrough.ItemWorth.modifiers(d.modifiers, modifierValues.get());
+        if (recipe + extras <= 0) return null;
+        return new GearWorth(recipe + extras, recipe, extras, crafted == null ? List.of() : crafted.missing());
     }
 
     /** {inventory total, open-menu total (or -1 with no menu), held stack}. */
@@ -1540,6 +1799,7 @@ public class ItemInfo extends Module {
         Integer plainColor;
         List<Rule> rules = List.of();
         Df df;
+        int[] upgrade;
     }
 
     /** What DiamondFire's hypercube:* tags say about an item. */
@@ -1548,6 +1808,7 @@ public class ItemInfo extends Module {
         Integer color;
         String id = "", category = "";
         double value, time, accSlots;
+        boolean artifact;
         final List<String[]> outputs = new ArrayList<>();
         final List<String[]> enchants = new ArrayList<>();
         final List<String> modifiers = new ArrayList<>(), stats = new ArrayList<>();
@@ -1570,6 +1831,7 @@ public class ItemInfo extends Module {
         }
         c.df = parseDf(stack, name, lore);
         c.rules = rules(name, lore);
+        c.upgrade = upgradePoints(stack, lore);
         cache.put(stack, c);
         return c;
     }
@@ -1585,8 +1847,11 @@ public class ItemInfo extends Module {
         d.color = firstColor(name);
         d.category = pbv.getStringOr("hypercube:category", "");
         d.value = pbv.getDoubleOr("hypercube:value", 0);
+        com.sacdj.reachthrough.ItemLooks.learn(d.id, stack);
+        if (d.value > 0) com.sacdj.reachthrough.ItemWorth.learn(name.getString(), d.value);
         d.time = pbv.getDoubleOr("hypercube:time", 0);
         d.accSlots = pbv.getDoubleOr("hypercube:acc-slots", 0);
+        d.artifact = pbv.contains("hypercube:artifact");
         for (String part : pbv.getStringOr("hypercube:processing", "").split(",")) {
             String[] o = part.split(":");
             if (o.length >= 3 && !o[0].isBlank()) d.outputs.add(new String[] {o[0].trim(), o[1].trim(), o[2].trim()});
@@ -1732,7 +1997,7 @@ public class ItemInfo extends Module {
     private static final Map<String, Integer> NAMED = Map.ofEntries(
         Map.entry("black", 0x000000), Map.entry("dark_blue", 0x0000AA), Map.entry("dark_green", 0x00AA00), Map.entry("dark_aqua", 0x00AAAA),
         Map.entry("dark_red", 0xAA0000), Map.entry("dark_purple", 0xAA00AA), Map.entry("gold", 0xFFAA00), Map.entry("gray", 0xAAAAAA),
-        Map.entry("dark_gray", 0x555555), Map.entry("blue", 0x5555FF), Map.entry("green", 0x55FF55), Map.entry("aqua", 0x55FFFF),
+        Map.entry("dark_gray", 0x555555), Map.entry("dark_grey", 0x555555), Map.entry("grey", 0xAAAAAA), Map.entry("blue", 0x5555FF), Map.entry("green", 0x55FF55), Map.entry("aqua", 0x55FFFF),
         Map.entry("red", 0xFF5555), Map.entry("light_purple", 0xFF55FF), Map.entry("pink", 0xFF55FF), Map.entry("yellow", 0xFFFF55),
         Map.entry("white", 0xFFFFFF), Map.entry("orange", 0xFF8800), Map.entry("lime", 0x55FF55)
     );

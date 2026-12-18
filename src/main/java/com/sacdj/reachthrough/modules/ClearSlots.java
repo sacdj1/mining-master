@@ -1,5 +1,6 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
 import com.sacdj.reachthrough.ReachThroughAddon;
 import meteordevelopment.meteorclient.events.world.TickEvent;
 import meteordevelopment.meteorclient.settings.*;
@@ -27,6 +28,7 @@ import java.util.regex.PatternSyntaxException;
  * show-marks Always (kept to the corners so Item Info's tints and frames stay readable).
  * Slot numbers: 1-9 = hotbar, 10-36 = inventory rows (top-left first).
  */
+@Works(Works.Where.Anywhere)
 public class ClearSlots extends Module {
     public enum MoveTo { InventoryFirst, HotbarFirst, InventoryOnly, HotbarOnly }
     public enum MarkDisplay { Off, InMenus, Always }
@@ -81,10 +83,12 @@ public class ClearSlots extends Module {
         .build()
     );
 
-    private final Setting<Boolean> notify = sgGeneral.add(new BoolSetting.Builder()
-        .name("notify-drops")
-        .description("Say in chat when an item gets dropped.")
-        .defaultValue(true)
+    public enum ChatOutput { All, WarningsOnly, Nothing }
+
+    private final Setting<ChatOutput> chat = sgGeneral.add(new EnumSetting.Builder<ChatOutput>()
+        .name("chat-messages")
+        .description("What Clear Slots says in chat. All: drops, warnings and the on/off message. WarningsOnly: only when a slot keeps refilling and gets left alone. Nothing: silent.")
+        .defaultValue(ChatOutput.All)
         .build()
     );
 
@@ -127,6 +131,13 @@ public class ClearSlots extends Module {
         .name("show-marks")
         .description("Red corner brackets on marked slots. InMenus = only in inventory screens. Always = also on the hotbar while playing.")
         .defaultValue(MarkDisplay.Always)
+        .build()
+    );
+
+    private final Setting<Boolean> hudMarks = sgMarks.add(new BoolSetting.Builder()
+        .name("inventory-hud-marks")
+        .description("Also show the brackets on the Inventory HUD element (unless show-marks is Off).")
+        .defaultValue(true)
         .build()
     );
 
@@ -235,7 +246,7 @@ public class ClearSlots extends Module {
                 if (++fails[lastSlot] >= 2) {
                     stuck.put(lastSlot, lastStack.copy());
                     fails[lastSlot] = 0;
-                    if (notify.get()) info("Leaving slot %d alone: the server keeps putting %s back.", lastSlot + 1, lastStack.getHoverName().getString());
+                    if (chat.get() != ChatOutput.Nothing) Notices.warn(this, "Leaving slot %d alone: the server keeps putting %s back.", lastSlot + 1, lastStack.getHoverName().getString());
                 }
             } else fails[lastSlot] = 0;
             lastSlot = -1;
@@ -253,7 +264,7 @@ public class ClearSlots extends Module {
             if (to >= 0) {
                 InvUtils.move().from(i).to(to);
             } else if (drop.get() && !nameMatches(neverDropRegex.get(), stack)) {
-                if (notify.get()) info("Dropped %s x%d from slot %d (no free slot).", stack.getHoverName().getString(), stack.getCount(), i + 1);
+                if (chat.get() == ChatOutput.All) Notices.info(this, "Dropped %s x%d from slot %d (no free slot).", stack.getHoverName().getString(), stack.getCount(), i + 1);
                 InvUtils.drop().slot(i);
             } else {
                 continue;
@@ -281,6 +292,11 @@ public class ClearSlots extends Module {
     }
 
     /** mark-key is a mouse button, clicked over one of your slots (empty ones too): mark / unmark it. True = click used. */
+    @Override
+    public void sendToggledMsg() {
+        if (chat.get() == ChatOutput.All) super.sendToggledMsg();
+    }
+
     public static boolean onMouseClicked(net.minecraft.world.inventory.Slot hovered, int button) {
         ClearSlots cs = get();
         if (cs == null || !cs.isActive() || hovered == null) return false;
@@ -342,6 +358,18 @@ public class ClearSlots extends Module {
                 return;
             }
         }
+    }
+
+    /** Inventory HUD element: brackets on marked inventory slot invIndex (9-35) drawn at x, y (the item's corner), scaled. */
+    public static void drawHudMark(net.minecraft.client.gui.GuiGraphicsExtractor g, int invIndex, int x, int y, float scale) {
+        ClearSlots cs = get();
+        if (cs == null || !cs.isActive() || cs.showMarks.get() == MarkDisplay.Off || !cs.hudMarks.get()) return;
+        if (!cs.clearSlots().get(invIndex)) return;
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        cs.brackets(g, 0, 0);
+        g.pose().popMatrix();
     }
 
     private void brackets(net.minecraft.client.gui.GuiGraphicsExtractor g, int itemX, int itemY) {

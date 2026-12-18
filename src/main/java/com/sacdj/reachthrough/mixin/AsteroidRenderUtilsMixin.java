@@ -21,6 +21,7 @@ public abstract class AsteroidRenderUtilsMixin {
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;item(Lnet/minecraft/world/item/ItemStack;II)V"))
     private static void reachthrough$hudTint(GuiGraphicsExtractor g, ItemStack stack, int x, int y, float scale, boolean overlay, String count, boolean unscaled, CallbackInfo ci) {
         if (ItemInfo.hudBackgrounds()) ItemInfo.drawBackground(g, stack, (int) (x / scale), (int) (y / scale));
+        com.sacdj.reachthrough.ItemSearch.drawHighlight(g, stack, (int) (x / scale), (int) (y / scale));
     }
 
     @Inject(method = "drawItem(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/world/item/ItemStack;IIFZLjava/lang/String;Z)V",

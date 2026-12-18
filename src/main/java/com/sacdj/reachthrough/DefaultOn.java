@@ -14,7 +14,7 @@ import java.nio.file.Path;
  * in mining-master/ remembers it, so turning it off later sticks.
  */
 public final class DefaultOn {
-    private static final String[] MODULES = {"discord-rpc", "mine-area"};
+    private static final String[] MODULES = {"discord-rpc", "mine-area", "gui-helpers", "module-marks"};
     private static boolean done;
 
     private DefaultOn() {}
@@ -27,6 +27,9 @@ public final class DefaultOn {
         Modules mods = Modules.get();
         if (mods == null) return;
         done = true;
+        com.sacdj.reachthrough.modules.GuiHelpers.migrate();
+        com.sacdj.reachthrough.modules.MineArea.onceDefaults();
+        Notices.addHudOnce();
         for (String name : MODULES) {
             Module m = mods.get(name);
             if (m == null) continue;

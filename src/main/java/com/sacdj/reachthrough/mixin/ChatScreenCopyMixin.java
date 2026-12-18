@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class ChatScreenCopyMixin {
     @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
     private void reachthrough$middleClickCopy(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-        if (event.button() == 2 && ChatCopy.copyAt(event.x(), event.y())) cir.setReturnValue(true);
+        if (event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_MIDDLE && ChatCopy.copyAt(event.x(), event.y())) cir.setReturnValue(true);
     }
 }

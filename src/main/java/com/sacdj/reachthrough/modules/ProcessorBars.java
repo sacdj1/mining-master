@@ -131,7 +131,8 @@ public final class ProcessorBars {
     // ------------------------------------------------------------------ jobs
 
     /** A job you started: item name (lower case), start / end time in ms, the slot it was put in. */
-    private record Job(String name, String display, long start, long end, int inputSlot) {
+    /** unsure: started before a museum Upgrades reset (processing speed changed), not yet re-read from the menu. */
+    private record Job(String name, String display, long start, long end, int inputSlot, boolean unsure) {
         double progress(long now) { return end <= start ? 1 : Mth.clamp((now - start) / (double) (end - start), 0, 1); }
     }
 
@@ -228,6 +229,12 @@ public final class ProcessorBars {
     /** Slots in the finished area (processor-skip-slots): never a bar there. */
     private boolean skipped(int slot) { return inSlots(skipSlots, slot); }
 
+    /** For Processor Outputs: a slot in the finished-items area (finished products there aren't jobs). */
+    public static boolean finishedSlot(int slot) {
+        ProcessorBars pb = get();
+        return pb != null && pb.skipped(slot);
+    }
+
     // ------------------------------------------------------------------ forget jobs that left the menu
 
     private Object reconcileScreen;
@@ -290,7 +297,15 @@ public final class ProcessorBars {
     /** Called when a slot is clicked in a container screen: a Confirm Process click starts a job. */
     public static void onSlotClicked(AbstractContainerScreen<?> scr, Slot slot) {
         ProcessorBars pb = get();
-        if (pb == null || !pb.isActive() || slot == null || !slot.hasItem() || !pb.inProcessor()) return;
+        if (pb == null || !pb.isActive() || slot == null || !slot.hasItem()) return;
+        if (RESET.matcher(slot.getItem().getHoverName().getString().trim()).matches()) { pb.upgradesReset(); return; }
+        if (pb.onCancelClick(scr, slot)) return;
+        if (!pb.inProcessor()) return;
+        // a running job clicked (that's how a cancel starts): remember which
+        if (pb.inSlots(pb.jobSlots, slot.index) && slot.container != pb.mc.player.getInventory()) {
+            pb.clickedJob = key(slot.getItem());
+            pb.clickedJobAt = System.currentTimeMillis();
+        }
         Pattern confirm = compile(pb.confirmRegex.get());
         if (confirm == null || !confirm.matcher(slot.getItem().getHoverName().getString()).find()) return;
         long total = findTime(slot.getItem(), compile(pb.totalRegex.get()));
@@ -308,8 +323,74 @@ public final class ProcessorBars {
         if (input == null) return;
         long now = System.currentTimeMillis();
         pb.loadJobs();
-        pb.jobs.add(new Job(key(input.getItem()), input.getItem().getHoverName().getString().trim(), now, now + total, input.index));
+        pb.jobs.add(new Job(key(input.getItem()), input.getItem().getHoverName().getString().trim(), now, now + total, input.index, false));
         pb.saveJobs();
+    }
+
+    // ------------------------------------------------------------------ museum Upgrades reset
+    // Museum -> Upgrades -> "Reset Upgrades" refunds every point, so Professional Processing (faster processing) is gone:
+    // running jobs' times are only estimates until the Processor menu shows them again.
+
+    private static final Pattern RESET = Pattern.compile("(?i)reset upgrades");
+
+    private void upgradesReset() {
+        loadJobs();
+        long now = System.currentTimeMillis();
+        boolean any = false;
+        for (int i = 0; i < jobs.size(); i++) {
+            Job j = jobs.get(i);
+            if (j.end > now && !j.unsure) { jobs.set(i, new Job(j.name, j.display, j.start, j.end, j.inputSlot, true)); any = true; }
+        }
+        if (!any) return;
+        saveJobs();
+        ItemInfo ii = Modules.get().get(ItemInfo.class);
+        if (ii != null) com.sacdj.reachthrough.Notices.info(ii, "Upgrades reset: Processor times are estimates until you open the Processor.");
+    }
+
+    /** The menu shows a job's time left: use it (fixes the times after an Upgrades reset). */
+    private void syncJob(Slot slot, ItemStack st, long left, long now) {
+        String k = key(st);
+        for (int i = 0; i < jobs.size(); i++) {
+            Job j = jobs.get(i);
+            if (!j.name.equals(k) || slot.index == j.inputSlot || j.end <= now) continue;
+            long end = now + left;
+            if (!j.unsure && Math.abs(j.end - end) < 3000) return;
+            jobs.set(i, new Job(j.name, j.display, Math.min(j.start, end - 1), end, j.inputSlot, false));
+            saveJobs();
+            return;
+        }
+    }
+
+    // ------------------------------------------------------------------ cancelling a job
+    // Processor -> click a running job -> "Menu" -> "Cancel Processing Slot N" (Confirm / Close). DF says nothing in chat.
+
+    private static final Pattern CANCEL_TITLE = Pattern.compile("(?i)cancel\\s+processing\\s+slot\\s*(\\d+)");
+    private String clickedJob;
+    private long clickedJobAt;
+
+    /** A click in a "Cancel Processing Slot N" menu: Confirm drops that job. True = it was that menu. */
+    private boolean onCancelClick(AbstractContainerScreen<?> scr, Slot slot) {
+        Matcher m = CANCEL_TITLE.matcher(scr.getTitle().getString().replaceAll("\\p{Cf}", ""));
+        if (!m.find()) return false;
+        if (slot.container == mc.player.getInventory() || !slot.getItem().getHoverName().getString().strip().equalsIgnoreCase("confirm")) return true;
+        loadJobs();
+        long now = System.currentTimeMillis();
+        List<Job> running = new ArrayList<>(jobs.stream().filter(j -> j.end > now).toList());
+        running.sort(java.util.Comparator.comparingLong(Job::start));
+        Job gone = null;
+        // the job you clicked in the Processor just before (newest of that name), else the slot number's job (jobs fill slots in order)
+        if (clickedJob != null && now - clickedJobAt < 120_000)
+            for (Job j : running) if (j.name.equals(clickedJob)) gone = j;
+        int n = Integer.parseInt(m.group(1));
+        if (gone == null && n >= 1 && n <= running.size()) gone = running.get(n - 1);
+        clickedJob = null;
+        if (gone == null) return true;
+        jobs.remove(gone);
+        saveJobs();
+        org.slf4j.LoggerFactory.getLogger("Mining Master").info("Processor: job {} (slot {}) cancelled", gone.display, n);
+        ItemInfo ii = Modules.get().get(ItemInfo.class);
+        if (ii != null) ii.info("Processor: %s cancelled.", gone.display);
+        return true;
     }
 
     /** Progress 0..1 of the job this item shows, or -1 if it isn't a job. */
@@ -317,6 +398,7 @@ public final class ProcessorBars {
         if (anyLore(st, compile(doneRegex.get()))) return 1;
         long left = findTime(st, compile(leftRegex.get()));
         if (left >= 0) {
+            syncJob(slot, st, left, now);
             long total = findTime(st, compile(totalRegex.get()));
             String k = slot.index + ":" + key(st);
             long[] s = seen.computeIfAbsent(k, x -> new long[] {now, left});
@@ -403,6 +485,7 @@ public final class ProcessorBars {
         pb.loadJobs();
         pb.pruneSeenDone();
         pb.reconcile();
+        pb.countSlots();
         if (!pb.summary.get()) return;
         long now = System.currentTimeMillis();
         if (pb.jobs.isEmpty()) return;
@@ -439,7 +522,16 @@ public final class ProcessorBars {
     }
 
     /** One job for the HUD: its item name, progress 0..1 and ms left (0 = done). */
-    public record JobView(String name, double progress, long left) {}
+    public record JobView(String name, double progress, long left, boolean unsure) {}
+
+    /** Whether any running job's time is a guess since a museum Upgrades reset. */
+    public static boolean timesUnsure() {
+        ProcessorBars pb = get();
+        if (pb == null) return false;
+        pb.loadJobs();
+        long now = System.currentTimeMillis();
+        return pb.jobs.stream().anyMatch(j -> j.unsure && j.end > now);
+    }
 
     /** The jobs as last seen, oldest first; also when the Processor is closed or after a restart. */
     public static List<JobView> lastSeen() {
@@ -448,7 +540,7 @@ public final class ProcessorBars {
         pb.loadJobs();
         long now = System.currentTimeMillis();
         List<JobView> out = new ArrayList<>();
-        for (Job j : pb.jobs) out.add(new JobView(j.display, j.progress(now), Math.max(0, j.end - now)));
+        for (Job j : pb.jobs) out.add(new JobView(j.display, j.progress(now), Math.max(0, j.end - now), j.unsure && j.end > now));
         return out;
     }
 
@@ -459,7 +551,94 @@ public final class ProcessorBars {
         pb.loadJobs();
         long now = System.currentTimeMillis();
         double p = pb.allProgress(now);
-        return p < 0 ? null : new JobView("all", p, Math.max(0, pb.lastEnd() - now));
+        return p < 0 ? null : new JobView("all", p, Math.max(0, pb.lastEnd() - now), pb.jobs.stream().anyMatch(j -> j.unsure && j.end > now));
+    }
+
+    // ------------------------------------------------------------------ slots per account
+
+    private static final java.nio.file.Path SLOTS_FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir()
+        .resolve("mining-master").resolve("processor-slots.properties");
+    private java.util.Properties slots;
+    private long slotsCheckedAt;
+
+    private java.util.Properties slots() {
+        if (slots == null) {
+            slots = new java.util.Properties();
+            try {
+                if (java.nio.file.Files.exists(SLOTS_FILE)) try (var in = java.nio.file.Files.newBufferedReader(SLOTS_FILE)) { slots.load(in); }
+            } catch (Exception ignored) {}
+        }
+        return slots;
+    }
+
+    private String account() {
+        return mc.getUser() == null || mc.getUser().getProfileId() == null ? "unknown" : mc.getUser().getProfileId().toString();
+    }
+
+    /**
+     * In the Processor: count the unlocked job slots in the top row (job-slots). A free slot is a light grey pane, a
+     * running job shows its item, LOCKED ones are red panes, the ends are grey border panes. Slots only ever get
+     * unlocked, so the highest count seen is kept per Minecraft account.
+     */
+    private void countSlots() {
+        if (!(mc.gui.screen() instanceof AbstractContainerScreen<?> scr) || mc.player == null) return;
+        long now = System.currentTimeMillis();
+        if (now - screenOpenedAt < 600 || now - slotsCheckedAt < 1000) return;
+        slotsCheckedAt = now;
+        var pinv = mc.player.getInventory();
+        int unlocked = 0;
+        for (Slot sl : scr.getMenu().slots) {
+            if (sl.container == pinv || !sl.hasItem() || !inSlots(jobSlots, sl.index)) continue;
+            ItemStack st = sl.getItem();
+            String name = st.getHoverName().getString().trim();
+            if (name.matches("(?i).*\\blocked\\b.*")) continue;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+            if (id.equals("light_gray_stained_glass_pane")) { unlocked++; continue; } // free slot
+            if (id.endsWith("stained_glass_pane")) continue; // border / filler
+            unlocked++; // a running job
+        }
+        if (unlocked <= 0) return;
+        String acc = account();
+        int before = intOr(slots().getProperty(acc), 0);
+        if (unlocked <= before) return;
+        slots().setProperty(acc, Integer.toString(unlocked));
+        try {
+            java.nio.file.Files.createDirectories(SLOTS_FILE.getParent());
+            try (var w = java.nio.file.Files.newBufferedWriter(SLOTS_FILE)) { slots().store(w, "Processor slots unlocked, per Minecraft account (UUID); only ever goes up"); }
+        } catch (Exception ignored) {}
+    }
+
+    private static int intOr(String s, int def) {
+        try { return s == null ? def : Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return def; }
+    }
+
+    /** Processor slots this account has unlocked, or -1 if the Processor hasn't been opened on it yet. */
+    public static int slotCount() {
+        ProcessorBars pb = get();
+        if (pb == null) return -1;
+        return intOr(pb.slots().getProperty(pb.account()), -1);
+    }
+
+    /** Jobs still running. */
+    public static int running() {
+        ProcessorBars pb = get();
+        if (pb == null) return 0;
+        pb.loadJobs();
+        long now = System.currentTimeMillis();
+        return (int) pb.jobs.stream().filter(j -> j.end > now).count();
+    }
+
+    /** Free Processor slots right now, or -1 if the slot count isn't known yet. */
+    public static int freeSlots() {
+        int n = slotCount();
+        return n < 0 ? -1 : Math.max(0, n - running());
+    }
+
+    /** The Processor menu (by processor-title-regex), whether or not the bars are on. */
+    public static boolean isProcessorMenu(net.minecraft.client.gui.screens.Screen scr) {
+        ProcessorBars pb = get();
+        Pattern p = compile(pb != null ? pb.titleRegex.get() : "(?i)processor");
+        return p != null && scr != null && p.matcher(scr.getTitle().getString()).find();
     }
 
     public static boolean enabled() {
@@ -477,9 +656,9 @@ public final class ProcessorBars {
         try {
             if (!java.nio.file.Files.exists(FILE)) return;
             for (String line : java.nio.file.Files.readAllLines(FILE)) {
-                String[] f = line.split("\t", 5); // start, end, slot, key, display
+                String[] f = line.split("\t", 6); // start, end, slot, key, display[, unsure]
                 if (f.length < 5) continue;
-                jobs.add(new Job(f[3], f[4], Long.parseLong(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2])));
+                jobs.add(new Job(f[3], f[4], Long.parseLong(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]), f.length > 5 && f[5].trim().equals("1")));
             }
         } catch (Exception ignored) {}
     }
@@ -487,7 +666,7 @@ public final class ProcessorBars {
     private void saveJobs() {
         StringBuilder sb = new StringBuilder();
         for (Job j : jobs) sb.append(j.start).append('\t').append(j.end).append('\t').append(j.inputSlot).append('\t')
-            .append(j.name.replace('\t', ' ')).append('\t').append(j.display.replace('\t', ' ')).append('\n');
+            .append(j.name.replace('\t', ' ')).append('\t').append(j.display.replace('\t', ' ')).append('\t').append(j.unsure ? "1" : "0").append('\n');
         try {
             java.nio.file.Files.createDirectories(FILE.getParent());
             java.nio.file.Files.writeString(FILE, sb.toString());

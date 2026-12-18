@@ -6,6 +6,7 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.misc.BetterChat;
 import meteordevelopment.meteorclient.systems.modules.misc.InventoryTweaks;
 import meteordevelopment.meteorclient.systems.modules.player.AutoClicker;
+import meteordevelopment.meteorclient.systems.modules.render.BlockSelection;
 import meteordevelopment.meteorclient.systems.modules.render.BreakIndicators;
 import meteordevelopment.meteorclient.systems.modules.render.Freecam;
 
@@ -23,7 +24,7 @@ public final class ModifiedCategory {
     @SuppressWarnings("unchecked")
     private static final List<Class<? extends Module>> MODULES = List.of(
         Freecam.class, BreakIndicators.class, AutoClicker.class, InventoryTweaks.class, BetterChat.class,
-        meteordevelopment.meteorclient.systems.modules.render.CameraTweaks.class);
+        meteordevelopment.meteorclient.systems.modules.render.CameraTweaks.class, BlockSelection.class);
 
     private ModifiedCategory() {}
 

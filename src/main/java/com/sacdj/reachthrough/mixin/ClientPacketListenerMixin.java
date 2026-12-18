@@ -4,6 +4,8 @@ import com.sacdj.reachthrough.ServerInfo;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,6 +24,17 @@ public abstract class ClientPacketListenerMixin {
     @Inject(method = "setActionBarText", at = @At("HEAD"))
     private void reachthrough$actionBar(ClientboundSetActionBarTextPacket p, CallbackInfo ci) {
         com.sacdj.reachthrough.DfBreakBar.onActionBar(p.text());
+        com.sacdj.reachthrough.modules.Alerts.onActionBar(p.text());
+    }
+
+    @Inject(method = "setTitleText", at = @At("HEAD"))
+    private void reachthrough$title(ClientboundSetTitleTextPacket p, CallbackInfo ci) {
+        com.sacdj.reachthrough.modules.Alerts.onTitle(p.text());
+    }
+
+    @Inject(method = "setSubtitleText", at = @At("HEAD"))
+    private void reachthrough$subtitle(ClientboundSetSubtitleTextPacket p, CallbackInfo ci) {
+        com.sacdj.reachthrough.modules.Alerts.onSubtitle(p.text());
     }
 
     @Inject(method = "handleBlockDestruction", at = @At("HEAD"))

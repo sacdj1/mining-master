@@ -5,6 +5,7 @@
   "name": "Mining Master (Asteroid)",
   "description": "Asteroid addon for DiamondFire's Mining Masters plot: item info, HUDs, guards, museum and progression helpers.",
   "authors": ["sacdj"],
+  "icon": "assets/reachthrough/icon.png",
   "contact": { "sources": "https://github.com/sacdj1/mining-master", "issues": "https://github.com/sacdj1/mining-master/issues" },
   "environment": "client",
   "entrypoints": {

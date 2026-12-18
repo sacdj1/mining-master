@@ -49,6 +49,7 @@ public final class BreakIndicatorsNoEsp {
             .name("on-top")
             .description("Draw the break boxes after every other box (Block Highlight, Mine Area, Line Guard...), so they are never painted over.")
             .defaultValue(true)
+            .visible(() -> !com.sacdj.reachthrough.NoEsp.forced())
             .build()
         );
         source = bi.settings.getDefaultGroup().add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<Source>()

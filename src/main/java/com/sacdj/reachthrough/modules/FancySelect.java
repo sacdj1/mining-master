@@ -33,6 +33,7 @@ import java.util.List;
  * SSBU's Block Highlight: colour cycle, RGB, per-corner gradients) and an optional glide between blocks.
  * Replaces the vanilla outline while it's on.
  */
+@Works(Works.Where.Anywhere)
 public class FancySelect extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgColor = settings.createGroup("Colours");
@@ -74,6 +75,7 @@ public class FancySelect extends Module {
         .name("draw-on-top")
         .description("Draw over everything (like Asteroid's block-selection). Off = hidden behind other blocks, like the vanilla outline.")
         .defaultValue(true)
+        .visible(() -> !com.sacdj.reachthrough.NoEsp.forced())
         .build()
     );
 
@@ -224,7 +226,7 @@ public class FancySelect extends Module {
         lastPos = pos;
         Vec3 shift = shown.subtract(target);
 
-        Renderer3D r = throughWalls.get() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
+        Renderer3D r = throughWalls.get() && !com.sacdj.reachthrough.NoEsp.forced() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
         double t = now / 1e9;
         double g = grow.get();
         List<AABB> boxes = advanced.get() ? shape.toAabbs() : List.of(shape.bounds());

@@ -26,11 +26,26 @@ public class ActivationWatchdog {
      */
     public static boolean keysFree() {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        long now = System.currentTimeMillis();
         if (mc.gui.screen() != null) {
-            lastScreenMs = System.currentTimeMillis();
+            lastScreenMs = now;
+            chatKeyMs = 0;
             return false;
         }
-        return System.currentTimeMillis() - lastScreenMs > 350;
+        // Chat / command key pressed but the game hasn't opened chat yet (it does that on the next tick):
+        // letters typed in that gap must not count as key actions.
+        if (chatKeyMs != 0 && now - chatKeyMs < 1000) return false;
+        return now - lastScreenMs > 350;
+    }
+
+    /** When the chat or command key was last pressed with no screen open; 0 once chat has opened. */
+    private static volatile long chatKeyMs;
+
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGHEST)
+    private void onKey(meteordevelopment.meteorclient.events.meteor.KeyInputEvent event) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (event.action != meteordevelopment.meteorclient.utils.misc.input.KeyAction.Press || mc.gui.screen() != null || mc.options == null) return;
+        if (mc.options.keyChat.matches(event.input) || mc.options.keyCommand.matches(event.input)) chatKeyMs = System.currentTimeMillis();
     }
 
     @EventHandler
@@ -39,6 +54,7 @@ public class ActivationWatchdog {
         BreakIndicatorsNoEsp.tick();
         GuiColors.install();
         DefaultOn.tick();
+        StarterConfig.tick();
         InventoryTweaksLimits.tick();
         PublicTweaks.tick();
         // Freecam only on the Mining Masters plot: switch it off when you leave.
@@ -48,6 +64,11 @@ public class ActivationWatchdog {
             meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam turned off: it only works on the Mining Masters plot.");
         }
         Recipes.tick();
+        Stations.tick();
+        SelectionColorSync.tick();
+        Backpacks.tick();
+        ItemLooks.scanMenu();
+        com.sacdj.reachthrough.modules.InventorySnapshot.trackScreens();
         MuseumProgress.tick();
         com.sacdj.reachthrough.commands.KeyConflictsCommand.tick();
         tick++;

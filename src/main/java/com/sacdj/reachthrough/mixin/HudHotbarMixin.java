@@ -17,6 +17,7 @@ public abstract class HudHotbarMixin {
     @Inject(method = "extractSlot", at = @At("HEAD"))
     private void reachthrough$hotbarTint(GuiGraphicsExtractor g, int x, int y, DeltaTracker delta, Player player, ItemStack stack, int seed, CallbackInfo ci) {
         if (ItemInfo.hotbarBackgrounds()) ItemInfo.drawBackground(g, stack, x, y);
+        com.sacdj.reachthrough.ItemSearch.drawHighlight(g, stack, x, y);
     }
 
     /** Clear Slots: marks on hotbar slots (show-marks Always). */

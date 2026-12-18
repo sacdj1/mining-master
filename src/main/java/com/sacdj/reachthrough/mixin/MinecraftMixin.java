@@ -21,16 +21,18 @@ public abstract class MinecraftMixin {
 
     private boolean reachthrough$guardedTarget() {
         return hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
-            && (com.sacdj.reachthrough.modules.FallPreventer.blocks(hit.getBlockPos(), true) | LayerGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.LineGuard.blocksLeftClick(hit.getBlockPos()));
+            && (com.sacdj.reachthrough.modules.FallPreventer.blocks(hit.getBlockPos(), true) | com.sacdj.reachthrough.modules.ShovelGuard.blocks(hit.getBlockPos(), true) | LayerGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.LineGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.BlockGuard.blocksLeftClick(hit.getBlockPos()));
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void reachthrough$holdStartAttack(CallbackInfoReturnable<Boolean> cir) {
+        if (hitResult instanceof BlockHitResult bh && bh.getType() == HitResult.Type.BLOCK) com.sacdj.reachthrough.BreakHooks.before(bh.getBlockPos());
         if (reachthrough$guardedTarget()) cir.setReturnValue(false);
     }
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void reachthrough$holdContinueAttack(boolean down, CallbackInfo ci) {
+        if (down && hitResult instanceof BlockHitResult bh && bh.getType() == HitResult.Type.BLOCK) com.sacdj.reachthrough.BreakHooks.before(bh.getBlockPos());
         if (down && reachthrough$guardedTarget()) ci.cancel();
     }
 }

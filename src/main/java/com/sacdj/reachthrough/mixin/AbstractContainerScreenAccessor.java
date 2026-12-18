@@ -9,4 +9,13 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface AbstractContainerScreenAccessor {
     @Accessor("hoveredSlot")
     Slot reachthrough$hoveredSlot();
+
+    @Accessor("leftPos")
+    int reachthrough$leftPos();
+
+    @Accessor("topPos")
+    int reachthrough$topPos();
+
+    @Accessor("imageWidth")
+    int reachthrough$imageWidth();
 }

@@ -1,5 +1,6 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
 import com.sacdj.reachthrough.ReachThroughAddon;
 import com.sacdj.reachthrough.ServerInfo;
 import meteordevelopment.discordipc.DiscordIPC;
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
  * Discord rich presence that knows about Mining Masters: shows the game, what you're doing, inventory worth and museum
  * progress while you're on the plot, and something plainer elsewhere. Uses Asteroid's bundled Discord IPC library.
  */
+@Works(Works.Where.MiningMasters)
 public class DiscordRpc extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgGame = settings.createGroup("Mining Masters");
@@ -67,8 +69,8 @@ public class DiscordRpc extends Module {
     // ---- Mining Masters ----
     private final Setting<String> nwMatch = sgGame.add(new StringSetting.Builder()
         .name("new-world-match")
-        .description("Regex checked against the server address, sidebar title and tab header/footer to know you're in Mining Masters: New World.")
-        .defaultValue("(?i)^mmnw\\.|mining masters:? ?new world")
+        .description("Standing on the New World plot's spot always counts as New World; otherwise this regex is checked against the sidebar title and tab header/footer (not the server address: mmnw.diamondfire.games can /join the standard plot too).")
+        .defaultValue("(?i)mining masters:? ?new world")
         .build()
     );
 
@@ -81,13 +83,14 @@ public class DiscordRpc extends Module {
 
     private final Setting<String> classicMatch = sgGame.add(new StringSetting.Builder()
         .name("classic-match")
-        .description("Regex for the older Mining Masters (checked after New World). Put its plot address here if it has one, e.g. (?i)^yourplot\\.")
+        .description("The standard (original) Mining Masters plot: any Mining Masters plot that isn't New World. Shown as classic-name.")
         .defaultValue("(?i)mining masters")
         .build()
     );
 
     private final Setting<String> classicName = sgGame.add(new StringSetting.Builder()
         .name("classic-name")
+        .description("Name {game} turns into on the standard Mining Masters.")
         .defaultValue("Mining Masters")
         .build()
     );
@@ -131,7 +134,7 @@ public class DiscordRpc extends Module {
         .name("menu-activities")
         .description("What {activity} says in a menu: \"title regex => text\", first match wins. Unmatched menus say \"In a menu\".")
         .defaultValue(new ArrayList<>(List.of(
-            "(?i)item collection|museum => Browsing the museum",
+            "(?i)collection|museum => Browsing the museum",
             "(?i)processor => Processing ores",
             "(?i)upgrade => Upgrading gear",
             "(?i)sell|hoarder => Selling items",
@@ -195,14 +198,16 @@ public class DiscordRpc extends Module {
     // ---- Elsewhere ----
     private final Setting<Elsewhere> elsewhere = sgElse.add(new EnumSetting.Builder<Elsewhere>()
         .name("when-not-in-game")
-        .description("What to show when you're not in Mining Masters. DiamondFire only applies on DF; anywhere else it shows Minecraft.")
+        .description("What to show when you're not on the Mining Masters plot. DiamondFire: elsewhere on DF it says so, anywhere else it shows plain Minecraft. Minecraft: plain Minecraft everywhere.")
         .defaultValue(Elsewhere.DiamondFire)
         .build()
     );
 
-    private final Setting<String> dfMatch = sgElse.add(new StringSetting.Builder()
-        .name("diamondfire-match")
-        .defaultValue("(?i)diamondfire")
+    private final Setting<String> elseAppId = sgElse.add(new StringSetting.Builder()
+        .name("elsewhere-application-id")
+        .description("Discord application used off the plot, so it says \"Playing Minecraft\" instead of Mining Masters. Default is Discord's Minecraft app. Empty = keep the Mining Masters app.")
+        .defaultValue("1402418491272986635")
+        .onChanged(v -> reconnect())
         .build()
     );
 
@@ -228,7 +233,8 @@ public class DiscordRpc extends Module {
 
     private final Setting<String> elseImage = sgImages.add(new StringSetting.Builder()
         .name("elsewhere-image")
-        .defaultValue("mining-masters-icon")
+        .description("Big image off the plot: an image URL or an art asset key of the elsewhere app. Empty = your Minecraft head.")
+        .defaultValue("")
         .build()
     );
 
@@ -243,7 +249,7 @@ public class DiscordRpc extends Module {
 
     private final long startedAt = System.currentTimeMillis() / 1000;
     private long gameSince, lastAttempt, lastSend, lastActive = System.currentTimeMillis();
-    private String lastGame, lastJson = "";
+    private String lastGame, lastJson = "", connectedId = "";
     private String lastUnmatched = "";
     private int rotation;
     private long rotationAt;
@@ -260,7 +266,7 @@ public class DiscordRpc extends Module {
         DiscordPresence other = Modules.get().get(DiscordPresence.class);
         if (other != null && other.isActive()) {
             other.toggle();
-            info("Turned off Asteroid's discord-presence (only one can talk to Discord).");
+            Notices.info(this, "Turned off Asteroid's discord-presence (only one can talk to Discord).");
         }
         lastJson = "";
         lastAttempt = 0;
@@ -283,14 +289,23 @@ public class DiscordRpc extends Module {
         long now = System.currentTimeMillis();
         trackActivity(now);
 
+        // Off the plot it talks as another app (Minecraft), so switch apps when that changes.
+        String wantId = wantedAppId();
+        if (DiscordIPC.isConnected() && !wantId.equals(connectedId)) {
+            DiscordIPC.stop();
+            lastJson = "";
+            lastAttempt = 0;
+        }
+
         if (!DiscordIPC.isConnected()) {
             if (now - lastAttempt < 15_000) return;
             lastAttempt = now;
             long id;
-            try { id = Long.parseLong(appId.get().trim()); } catch (NumberFormatException ex) { return; }
+            try { id = Long.parseLong(wantId); } catch (NumberFormatException ex) { return; }
+            connectedId = wantId;
             DiscordIPC.setOnError((code, msg) -> {
                 LOG.warn("Discord RPC error {}: {}", code, msg);
-                mc.execute(() -> { if (isActive()) warning("Discord said: %s (%s)", msg, code); });
+                mc.execute(() -> { if (isActive()) Notices.warn(this, "Discord said: %s (%s)", msg, code); });
             });
             boolean ok = DiscordIPC.start(id, () -> { lastJson = ""; LOG.info("Discord RPC ready (app {})", id); });
             if (!ok) LOG.info("Discord RPC: couldn't reach Discord, retrying in 15s");
@@ -317,11 +332,22 @@ public class DiscordRpc extends Module {
         lx = x; ly = y; lz = z; lyaw = yaw; lpitch = pitch;
     }
 
+    private String wantedAppId() {
+        String main = appId.get().trim();
+        if (ServerInfo.onPlot()) return main;
+        String other = elseAppId.get().trim();
+        return other.isEmpty() ? main : other;
+    }
+
     private RichPresence build(long now) {
         String ctx = context();
         String game = null;
-        if (find(nwMatch.get(), ctx)) game = nwName.get();
-        else if (find(classicMatch.get(), ctx)) game = classicName.get();
+        boolean newWorld = false;
+        if (ServerInfo.onPlot()) {
+            String shown = ctx.substring(ctx.indexOf('\n') + 1); // sidebar + tab list, without the address
+            newWorld = ServerInfo.onNewWorld() || find(nwMatch.get(), shown);
+            game = newWorld ? nwName.get() : classicName.get();
+        }
 
         if (game == null ? lastGame != null : !game.equals(lastGame)) gameSince = now / 1000;
         lastGame = game;
@@ -329,7 +355,8 @@ public class DiscordRpc extends Module {
         RichPresence p = new RichPresence();
         if (game != null) {
             String addr = mc.getCurrentServer() != null ? mc.getCurrentServer().ip : null;
-            boolean canJoin = com.sacdj.reachthrough.DiscordJoin.allowed(addr) && mc.player != null;
+            // Ask to Join connects to this address, which lands on New World: only offer it there.
+            boolean canJoin = newWorld && com.sacdj.reachthrough.DiscordJoin.allowed(addr) && mc.player != null;
             String url = linkUrl.get().trim();
             String[] links = { linkLabel.get(), url, link2Label.get(), link2Url.get() };
             boolean canLink = !com.sacdj.reachthrough.DiscordJoin.buttons(links).isEmpty();
@@ -358,7 +385,7 @@ public class DiscordRpc extends Module {
             p.setLargeImage(largeImage.get(), orEmpty(fill(largeText.get(), game)));
             p.setStart(gameTimer.get() ? gameSince : startedAt);
         } else {
-            boolean df = mc.getCurrentServer() != null && find(dfMatch.get(), ctx);
+            boolean df = ServerInfo.onDiamondFire();
             Elsewhere mode = elsewhere.get();
             if (mode == Elsewhere.Hide) {
                 // An empty presence clears it.
@@ -371,8 +398,14 @@ public class DiscordRpc extends Module {
             } else {
                 p.setDetails(mc.level == null ? "In the menus" : mc.getCurrentServer() != null ? "Multiplayer" : "Singleplayer");
             }
-            p.setLargeImage(elseImage.get(), "Minecraft");
+            String img = elseImage.get().trim();
+            if (!img.isEmpty()) p.setLargeImage(img, df ? "DiamondFire" : "Minecraft");
+            else if (mc.player != null) {
+                String name = mc.player.getName().getString();
+                p.setLargeImage("https://mc-heads.net/avatar/" + name + "/128", name);
+            }
             p.setStart(startedAt);
+            return p;
         }
         if (headImage.get() && mc.player != null) {
             String name = mc.player.getName().getString();

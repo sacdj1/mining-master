@@ -1,5 +1,6 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
 import com.sacdj.reachthrough.ReachThroughAddon;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.DoubleSetting;
@@ -35,6 +36,7 @@ import java.util.List;
  * The allowed drop can be set per server / per game: a rule matches text in the server address, the
  * sidebar (scoreboard) title, or the tab list header/footer.
  */
+@Works(Works.Where.Anywhere)
 public class FallPreventer extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRules = settings.createGroup("Per Server / Game");
@@ -157,7 +159,7 @@ public class FallPreventer extends Module {
     private void saveForServer() {
         if (mc.player == null || !com.sacdj.reachthrough.ActivationWatchdog.keysFree()) return;
         if (mc.getCurrentServer() == null) {
-            warning("Not on a server (singleplayer uses max-fall directly).");
+            Notices.warn(this, "Not on a server (singleplayer uses max-fall directly).");
             return;
         }
         String ip = mc.getCurrentServer().ip.trim();
@@ -166,7 +168,7 @@ public class FallPreventer extends Module {
         list.add(ip + " = " + maxFall.get());
         rules.set(list);
         meteordevelopment.meteorclient.systems.Systems.save();
-        info("Saved: %s = %d", ip, maxFall.get());
+        Notices.info(this, "Saved: %s = %d", ip, maxFall.get());
     }
 
     // The check
@@ -261,9 +263,8 @@ public class FallPreventer extends Module {
         lastWarnPos = pos.immutable();
         String d = fall == Double.POSITIVE_INFINITY ? "into the void" : String.format("%.0f blocks", fall);
         String msg = "Not breaking that block, you'd fall " + d + ".";
-        if (output.get() == Output.Chat || output.get() == Output.Both) info(msg);
-        if (output.get() == Output.ActionBar || output.get() == Output.Both)
-            mc.player.sendOverlayMessage(Component.literal("Fall Preventer: " + msg));
+        if (output.get() == Output.Chat || output.get() == Output.Both) Notices.info(this, msg);
+        if (output.get() == Output.ActionBar || output.get() == Output.Both && !Notices.hudOn()) Notices.overlay(this, msg);
     }
 
     // HUD

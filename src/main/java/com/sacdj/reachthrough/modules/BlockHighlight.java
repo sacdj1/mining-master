@@ -44,6 +44,7 @@ import java.util.Map;
  * "stained_glass" every stained glass) or a full id ("minecraft:stone" = only that one). Colours: #RRGGBB, #RRGGBBAA
  * or a name (red, gold, aqua, lime, ...).
  */
+@Works(Works.Where.Anywhere)
 public class BlockHighlight extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgColor = settings.createGroup("Fill Colour");
@@ -57,6 +58,15 @@ public class BlockHighlight extends Module {
         .name("blocks")
         .description("One per line: \"<block> [fill colour] [border colour]\". <block> is part of an id (\"ore\" = every ore) or a full id (\"minecraft:stone\"). Colours: #RRGGBB, #RRGGBBAA or a name like red, gold, aqua.")
         .defaultValue(new ArrayList<>(List.of("diamond_ore aqua", "emerald_ore lime", "gold_ore gold", "ancient_debris #8B5A2B")))
+        .onChanged(v -> rebuild = true)
+        .build()
+    );
+
+    private final Setting<Boolean> exactMatch = sgGeneral.add(new BoolSetting.Builder()
+        .name("exact-match")
+        .description("Each line matches only the block with exactly that name (\"stone\" = stone, not cobblestone or stone_bricks). "
+            + "Off: a line matches any block whose id contains it; start a line with = to make just that line exact (\"=stone red\").")
+        .defaultValue(false)
         .onChanged(v -> rebuild = true)
         .build()
     );
@@ -228,7 +238,8 @@ public class BlockHighlight extends Module {
 
     // Patterns
 
-    private record Pattern(String match, boolean exact, Color fill, Color border) {}
+    /** exact: 0 = any part of the id's path, 1 = the whole path ("stone"), 2 = the full id ("minecraft:stone"). */
+    private record Pattern(String match, int exact, Color fill, Color border) {}
 
     private List<Pattern> parsed = List.of();
     private boolean rebuild = true;
@@ -241,7 +252,11 @@ public class BlockHighlight extends Module {
             if (parts.length == 0 || parts[0].isEmpty()) continue;
             Color fill = parts.length > 1 ? parseColor(parts[1]) : null;
             Color brd = parts.length > 2 ? parseColor(parts[2]) : null;
-            out.add(new Pattern(parts[0], parts[0].contains(":"), fill, brd));
+            String m = parts[0];
+            boolean whole = exactMatch.get() || m.startsWith("=");
+            if (m.startsWith("=")) m = m.substring(1);
+            if (m.isEmpty()) continue;
+            out.add(new Pattern(m, m.contains(":") ? 2 : whole ? 1 : 0, fill, brd));
         }
         parsed = out;
         blockCache.clear();
@@ -253,18 +268,34 @@ public class BlockHighlight extends Module {
             String id = BuiltInRegistries.BLOCK.getKey(b).toString();
             String path = BuiltInRegistries.BLOCK.getKey(b).getPath();
             for (Pattern p : parsed) {
-                if (p.exact() ? id.equals(p.match()) : path.contains(p.match())) return p;
+                if (matches(p.exact(), p.match(), id, path)) return p;
             }
             return NONE;
         });
     }
 
-    private static final Pattern NONE = new Pattern("", false, null, null);
+    private static final Pattern NONE = new Pattern("", 0, null, null);
+
+    /** Shared with .block: does a block (full id, path) match this pattern text? */
+    public static boolean matches(int exact, String match, String id, String path) {
+        return switch (exact) {
+            case 2 -> id.equals(match);
+            case 1 -> path.equals(match);
+            default -> path.contains(match);
+        };
+    }
+
+    /** How a pattern line's first word matches, with this module's exact-match setting. */
+    public int exactness(String word) {
+        boolean marked = word.startsWith("=");
+        if (marked) word = word.substring(1);
+        return word.contains(":") ? 2 : exactMatch.get() || marked ? 1 : 0;
+    }
 
     private static final Map<String, Integer> NAMES = Map.ofEntries(
         Map.entry("black", 0x000000), Map.entry("dark_blue", 0x0000AA), Map.entry("dark_green", 0x00AA00), Map.entry("dark_aqua", 0x00AAAA),
         Map.entry("dark_red", 0xAA0000), Map.entry("dark_purple", 0xAA00AA), Map.entry("gold", 0xFFAA00), Map.entry("gray", 0xAAAAAA),
-        Map.entry("dark_gray", 0x555555), Map.entry("blue", 0x5555FF), Map.entry("green", 0x55FF55), Map.entry("lime", 0x55FF55),
+        Map.entry("dark_gray", 0x555555), Map.entry("dark_grey", 0x555555), Map.entry("grey", 0xAAAAAA), Map.entry("blue", 0x5555FF), Map.entry("green", 0x55FF55), Map.entry("lime", 0x55FF55),
         Map.entry("aqua", 0x55FFFF), Map.entry("cyan", 0x00FFFF), Map.entry("red", 0xFF5555), Map.entry("light_purple", 0xFF55FF),
         Map.entry("pink", 0xFF88CC), Map.entry("purple", 0xAA00FF), Map.entry("magenta", 0xFF00FF), Map.entry("yellow", 0xFFFF55),
         Map.entry("orange", 0xFF8800), Map.entry("white", 0xFFFFFF), Map.entry("brown", 0x8B5A2B)

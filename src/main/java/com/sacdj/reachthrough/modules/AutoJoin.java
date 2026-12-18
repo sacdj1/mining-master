@@ -21,6 +21,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
  * Joins a server automatically when the game starts. Only fires once per launch, and only if this
  * module was already on when the game opened (turn it on, then it takes effect next launch).
  */
+@Works(Works.Where.MiningMasters)
 public class AutoJoin extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
@@ -65,7 +66,7 @@ public class AutoJoin extends Module {
 
     private final Setting<Boolean> commandsEveryJoin = sgGeneral.add(new BoolSetting.Builder()
         .name("commands-on-every-join")
-        .description("Also send the join commands when you join a server yourself (not just after the auto-join at launch).")
+        .description("Also send the join commands when you join the server-address server yourself (not just after the auto-join at launch). Never on other servers or singleplayer; for commands when joining a DF plot, use On Join.")
         .defaultValue(true)
         .build()
     );
@@ -83,15 +84,32 @@ public class AutoJoin extends Module {
         if (!autoJoined && !aj.commandsEveryJoin.get()) return;
         autoJoined = false;
         if (aj.joinCommands.get().isEmpty()) return;
+        if (!aj.onTargetServer()) return; // never on other servers or singleplayer
         commandIndex = 0;
         commandTimer = aj.commandDelay.get();
+    }
+
+    /** True when connected to the server in server-address (host compared case-insensitively, default port 25565). */
+    private boolean onTargetServer() {
+        Minecraft mc = Minecraft.getInstance();
+        ServerData current = mc.getCurrentServer();
+        if (current == null || mc.isLocalServer()) return false;
+        String want = address.get().trim();
+        if (!ServerAddress.isValidAddress(want) || !ServerAddress.isValidAddress(current.ip)) return false;
+        ServerAddress a = ServerAddress.parseString(want), b = ServerAddress.parseString(current.ip);
+        return host(a.getHost()).equals(host(b.getHost())) && a.getPort() == b.getPort();
+    }
+
+    private static String host(String h) {
+        h = h.toLowerCase(java.util.Locale.ROOT);
+        return h.endsWith(".") ? h.substring(0, h.length() - 1) : h;
     }
 
     private static void commandTick(Minecraft mc) {
         if (commandIndex < 0 || mc.player == null || mc.getConnection() == null) return;
         Modules modules = Modules.get();
         AutoJoin aj = modules == null ? null : modules.get(AutoJoin.class);
-        if (aj == null) { commandIndex = -1; return; }
+        if (aj == null || !aj.onTargetServer()) { commandIndex = -1; return; }
         if (commandTimer-- > 0) return;
         List<String> cmds = aj.joinCommands.get();
         if (commandIndex >= cmds.size()) { commandIndex = -1; return; }

@@ -107,10 +107,12 @@ public class BlockCommand extends Command {
         return sp < 0 ? t : t.substring(0, sp);
     }
 
-    private static boolean matchesAnything(String pattern) {
-        boolean exact = pattern.contains(":");
+    private boolean matchesAnything(String pattern) {
+        BlockHighlight bh = module();
+        int exact = pattern.startsWith("=") ? (pattern.contains(":") ? 2 : 1) : bh != null ? bh.exactness(pattern) : (pattern.contains(":") ? 2 : 0);
+        String m = pattern.startsWith("=") ? pattern.substring(1) : pattern;
         for (var id : BuiltInRegistries.BLOCK.keySet()) {
-            if (exact ? id.toString().equals(pattern) : id.getPath().contains(pattern)) return true;
+            if (BlockHighlight.matches(exact, m, id.toString(), id.getPath())) return true;
         }
         return false;
     }

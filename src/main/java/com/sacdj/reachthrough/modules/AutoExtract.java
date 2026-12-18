@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
  * only the menu that opens right after you right-click a listed block, only chest/barrel/shulker-style menus, never
  * menus with GUI filler panes or a skipped title (small-caps titles included).
  */
+@Works(Works.Where.Anywhere)
 public class AutoExtract extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgBlacklist = settings.createGroup("Blacklist");
@@ -64,7 +65,7 @@ public class AutoExtract extends Module {
     private final Setting<String> skipTitles = sgGeneral.add(new StringSetting.Builder()
         .name("skip-menu-titles")
         .description("Never take from menus whose title matches this regex (server menus that look like chests).")
-        .defaultValue("(?i)sell|shop|store|buy|museum|item collection|processor|upgrade|bank|vault|menu|select|trade|craft")
+        .defaultValue("(?i)sell|shop|store|buy|museum|collection|processor|upgrade|bank|vault|menu|select|trade|craft")
         .build()
     );
 

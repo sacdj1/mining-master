@@ -79,6 +79,11 @@ public final class Progression {
             String n = st.getHoverName().getString().trim();
             if (!n.isEmpty()) out.merge(Recipes.key(n), st.getCount(), Integer::sum);
         }
+        // and what's in the backpacks you carry (read-backpacks)
+        for (ItemStack st : Backpacks.carriedItems()) {
+            String n = st.getHoverName().getString().trim();
+            if (!n.isEmpty()) out.merge(Recipes.key(n), st.getCount(), Integer::sum);
+        }
         return out;
     }
 

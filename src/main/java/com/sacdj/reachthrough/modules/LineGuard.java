@@ -1,5 +1,6 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
 import com.sacdj.reachthrough.ReachThroughAddon;
 import com.sacdj.reachthrough.hud.StatusHud;
 import meteordevelopment.meteorclient.events.entity.player.StartBreakingBlockEvent;
@@ -28,6 +29,7 @@ import java.util.List;
  * Locked = the tunnel is fixed when you switch it on (or press set-line-key): start column, height and N/E/S/W
  * direction. Facing = it always runs from your current column in the direction you look (snapped to N/E/S/W).
  */
+@Works(Works.Where.Anywhere)
 public class LineGuard extends Module {
     public enum Mode { Locked, Facing }
 
@@ -165,7 +167,7 @@ public class LineGuard extends Module {
         startFloor = LayerGuard.floorY(mc);
         dir = mc.player.getDirection();
         if (isActive() && mode.get() == Mode.Locked)
-            mc.player.sendOverlayMessage(Component.literal("Line Guard: line set going " + dir.getName() + " from " + start.getX() + ", " + start.getZ()));
+            Notices.overlay(this, "line set going " + dir.getName() + " from " + start.getX() + ", " + start.getZ());
     }
 
     private void setFromKey() {

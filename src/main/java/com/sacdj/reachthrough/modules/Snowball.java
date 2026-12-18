@@ -4,6 +4,7 @@ import com.sacdj.reachthrough.ReachThroughAddon;
 import meteordevelopment.meteorclient.events.render.Render3DEvent;
 import meteordevelopment.meteorclient.renderer.Renderer3D;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.settings.BlockListSetting;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.ColorSetting;
 import meteordevelopment.meteorclient.settings.EnumSetting;
@@ -18,14 +19,19 @@ import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.joml.Vector3d;
+
+import java.util.List;
 
 /**
  * Snowball: while you hold a snowball, shows where it would land and the area of snow blocks it makes there
  * (a flat 3x3 on Mining Masters, centred on the block it hits, whichever face it hits). Uses Asteroid's projectile simulator (same flight as the real snowball).
  */
+@Works(Works.Where.MiningMasters)
 public class Snowball extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgArea = settings.createGroup("Area");
@@ -50,6 +56,7 @@ public class Snowball extends Module {
         .name("draw-on-top")
         .description("Draw over blocks. Off = hidden behind blocks like a normal object.")
         .defaultValue(true)
+        .visible(() -> !com.sacdj.reachthrough.NoEsp.forced())
         .build()
     );
 
@@ -89,6 +96,39 @@ public class Snowball extends Module {
         .build()
     );
 
+    // Existing snow
+
+    private final SettingGroup sgSnow = settings.createGroup("Existing Snow");
+
+    private final Setting<Boolean> showSnow = sgSnow.add(new BoolSetting.Builder()
+        .name("show-existing-snow")
+        .description("Mark the blocks in the area that are already snow, so you can aim where a snowball isn't wasted.")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<List<Block>> snowBlocks = sgSnow.add(new BlockListSetting.Builder()
+        .name("snow-blocks")
+        .description("Blocks that count as already snow.")
+        .defaultValue(Blocks.SNOW_BLOCK, Blocks.POWDER_SNOW)
+        .visible(showSnow::get)
+        .build()
+    );
+
+    private final Setting<SettingColor> snowSideColor = sgSnow.add(new ColorSetting.Builder()
+        .name("snow-side-color")
+        .defaultValue(new SettingColor(255, 80, 80, 50))
+        .visible(showSnow::get)
+        .build()
+    );
+
+    private final Setting<SettingColor> snowLineColor = sgSnow.add(new ColorSetting.Builder()
+        .name("snow-line-color")
+        .defaultValue(new SettingColor(255, 80, 80, 255))
+        .visible(showSnow::get)
+        .build()
+    );
+
     private final ProjectileEntitySimulator sim = new ProjectileEntitySimulator();
 
     public Snowball() {
@@ -109,7 +149,7 @@ public class Snowball extends Module {
         if (!stack.is(Items.SNOWBALL)) return;
         if (!sim.set(mc.player, stack, 0, true, event.tickDelta)) return;
 
-        Renderer3D r = onTop.get() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
+        Renderer3D r = onTop.get() && !com.sacdj.reachthrough.NoEsp.forced() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
         BlockHitResult hit = null;
         Vector3d prev = new Vector3d(sim.pos);
         for (int i = 0; i < 400; i++) {
@@ -133,7 +173,9 @@ public class Snowball extends Module {
         int half = (size.get() - 1) / 2, extra = (size.get() - 1) % 2; // even sizes lean to the positive side
         for (int a = -half; a <= half + extra; a++) {
             for (int b = -half; b <= half + extra; b++) {
-                r.box(center.offset(a, 0, b), sideColor.get(), lineColor.get(), shapeMode.get(), 0);
+                BlockPos p = center.offset(a, 0, b);
+                boolean snow = showSnow.get() && snowBlocks.get().contains(mc.level.getBlockState(p).getBlock());
+                r.box(p, snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get(), 0);
             }
         }
         r.box(center, sideColor.get(), centerColor.get(), ShapeMode.Lines, 0);

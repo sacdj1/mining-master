@@ -26,12 +26,15 @@ public class StatusHud extends HudElement {
     public static final Color BAD = new Color(255, 80, 80);
     public static final Color INFO = new Color(220, 220, 220);
 
+    /** hide-when-off's default for the element being built (see hiddenWhenOff). Read by the field initialiser below. */
+    private static boolean hideDefault;
+
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
     private final Setting<Boolean> hideWhenOff = sgGeneral.add(new BoolSetting.Builder()
         .name("hide-when-off")
         .description("Show nothing while the module is turned off.")
-        .defaultValue(false)
+        .defaultValue(hideDefault)
         .build()
     );
 
@@ -68,6 +71,16 @@ public class StatusHud extends HudElement {
         this.lines = lines;
         this.moduleOn = moduleOn;
         this.placeholder = placeholder;
+    }
+
+    /** Like the constructor, but hide-when-off starts on (the element shows nothing while its module is off). */
+    public static StatusHud hiddenWhenOff(HudElementInfo<?> info, Supplier<List<Line>> lines, Supplier<Boolean> moduleOn, String placeholder) {
+        hideDefault = true;
+        try {
+            return new StatusHud(info, lines, moduleOn, placeholder);
+        } finally {
+            hideDefault = false;
+        }
     }
 
     @Override

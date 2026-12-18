@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Plays a sound (and optionally marks the message / pops a desktop notification) when someone says your name in chat. */
+@Works(Works.Where.Anywhere)
 public class MentionPing extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgAlert = settings.createGroup("Alert");

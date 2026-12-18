@@ -1,0 +1,23 @@
+# Starting sell values (hypercube:value), seen in game. More are learned as you play: mining-master/item-values.txt.
+Ancient Skull = 1500
+Bone = 8
+Brimstone = 50
+Bundled Fibers = 20
+Citrine = 50
+Clover = 7
+Coal = 100
+Coal Chunk = 20
+Cobalt Scrap = 65
+Golden Grass = 200
+Grass = 5
+Iron Ingot = 300
+Moss Ball = 5
+Netherite Scrap = 250
+Polished Stone = 60
+Raw Iron = 50
+Raw Resin = 8
+Roots = 3
+Snow Chunk = 50
+Snowball = 10
+Soul = 1800
+Stone Chunk = 15

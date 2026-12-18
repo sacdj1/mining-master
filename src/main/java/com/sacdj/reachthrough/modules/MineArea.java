@@ -1,5 +1,7 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
+import meteordevelopment.meteorclient.utils.render.color.Color;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.sacdj.reachthrough.ReachThroughAddon;
 import com.sacdj.reachthrough.hud.StatusHud;
@@ -53,6 +55,7 @@ import java.util.regex.Pattern;
  * "Here" = the block you aim at, or with Freecam on, the block the camera is in (corner-at-freecam).
  * Every change is written to disk immediately.
  */
+@Works(Works.Where.Anywhere)
 public class MineArea extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");
@@ -62,6 +65,13 @@ public class MineArea extends Module {
         .description("Set the next missing corner: an unfinished box first, otherwise starts a new box in the target area.")
         .defaultValue(Keybind.fromKey(InputConstants.KEY_Y))
         .action(this::mark)
+        .build()
+    );
+
+    private final Setting<Boolean> hudBoxes = sgGeneral.add(new BoolSetting.Builder()
+        .name("hud-list-boxes")
+        .description("The Mine Area HUD also lists every area with all its boxes. Off: just the box you're in (on the In: line).")
+        .defaultValue(false)
         .build()
     );
 
@@ -185,7 +195,7 @@ public class MineArea extends Module {
         .name("no-esp")
         .description("Don't draw through walls: boxes are hidden behind blocks like normal geometry.")
         .defaultValue(false)
-        .visible(render::get)
+        .visible(() -> !com.sacdj.reachthrough.NoEsp.forced() && render.get())
         .build()
     );
 
@@ -220,6 +230,140 @@ public class MineArea extends Module {
         .visible(render::get)
         .build()
     );
+
+    // ---------------------------------------------------------------- grid
+
+    private final SettingGroup sgGrid = settings.createGroup("Grid");
+
+    public enum GridFaces { All, TopAndBottom, Walls }
+
+    private final Setting<Boolean> grid = sgGrid.add(new BoolSetting.Builder()
+        .name("grid")
+        .description("Draw block grid lines on a box's faces, only near you: faces within grid-radius of you, fading out with distance.")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<Boolean> gridOnly = sgGrid.add(new BoolSetting.Builder()
+        .name("grid-only")
+        .description("Show just the grid: no box outlines or faces. The grid also shows while Render (the boxes) is off.")
+        .defaultValue(true)
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<Integer> gridRadius = sgGrid.add(new IntSetting.Builder()
+        .name("grid-radius")
+        .description("How close (blocks) you must be to a face for its grid to show, and how far around you it reaches.")
+        .defaultValue(5)
+        .range(1, 24)
+        .sliderRange(1, 12)
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<GridFaces> gridFaces = sgGrid.add(new EnumSetting.Builder<GridFaces>()
+        .name("grid-faces")
+        .description("Which faces get a grid.")
+        .defaultValue(GridFaces.All)
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<Boolean> gridBoxColor = sgGrid.add(new BoolSetting.Builder()
+        .name("grid-use-box-color")
+        .description("Grid lines in each box's own colour (at grid-color's opacity), instead of grid-color.")
+        .defaultValue(true)
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<SettingColor> gridColor = sgGrid.add(new ColorSetting.Builder()
+        .name("grid-color")
+        .defaultValue(new SettingColor(255, 255, 255, 140))
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<Double> gridThickness = sgGrid.add(new DoubleSetting.Builder()
+        .name("grid-thickness")
+        .description("Line thickness in blocks (0.0625 = one texture pixel), drawn as flat strips on the face. 0 = thin 1-pixel lines.")
+        .defaultValue(0.04)
+        .range(0, 0.25)
+        .sliderRange(0, 0.15)
+        .decimalPlaces(3)
+        .visible(grid::get)
+        .build()
+    );
+
+    private final Setting<Boolean> gridThroughWalls = sgGrid.add(new BoolSetting.Builder()
+        .name("grid-through-walls")
+        .description("Draw the grid on top of blocks instead of hidden behind them.")
+        .defaultValue(false)
+        .visible(() -> !com.sacdj.reachthrough.NoEsp.forced() && grid.get())
+        .build()
+    );
+
+    /** Grid lines on every face of the box near the eye. axis 0/1/2 = x/y/z. */
+    private void drawGrid(Render3DEvent event, AABB raw, int rgb) {
+        meteordevelopment.meteorclient.renderer.Renderer3D r = gridThroughWalls.get() && !com.sacdj.reachthrough.NoEsp.forced() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
+        double R = gridRadius.get();
+        net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition(event.tickDelta);
+        double[] e = {eye.x, eye.y, eye.z};
+        double[] min = {raw.minX, Math.max(raw.minY, mc.level.getMinY()), raw.minZ};
+        double[] max = {raw.maxX, Math.min(raw.maxY, mc.level.getMaxY() + 1), raw.maxZ};
+        SettingColor gc = gridColor.get();
+        int cr = gridBoxColor.get() ? (rgb >> 16) & 0xFF : gc.r, cg = gridBoxColor.get() ? (rgb >> 8) & 0xFF : gc.g, cb = gridBoxColor.get() ? rgb & 0xFF : gc.b;
+        for (int n = 0; n < 3; n++) {
+            if (n == 1 ? gridFaces.get() == GridFaces.Walls : gridFaces.get() == GridFaces.TopAndBottom) continue;
+            int u = n == 0 ? 1 : 0, v = n == 2 ? 1 : 2;
+            // only near the face, and only if you're within the face's extent (plus the radius)
+            if (e[u] < min[u] - R || e[u] > max[u] + R || e[v] < min[v] - R || e[v] > max[v] + R) continue;
+            for (double plane : new double[]{min[n], max[n]}) {
+                double d = Math.abs(e[n] - plane);
+                if (d > R) continue;
+                double at = plane + (e[n] >= plane ? 0.004 : -0.004);
+                int u0 = (int) Math.max(Math.ceil(min[u]), Math.floor(e[u] - R)), u1 = (int) Math.min(Math.floor(max[u]), Math.ceil(e[u] + R));
+                int v0 = (int) Math.max(Math.ceil(min[v]), Math.floor(e[v] - R)), v1 = (int) Math.min(Math.floor(max[v]), Math.ceil(e[v] + R));
+                for (int a = u0; a <= u1; a++) {
+                    for (int b = v0; b <= v1; b++) {
+                        double[] p = new double[3];
+                        p[n] = at; p[u] = a; p[v] = b;
+                        Color cp = gridFade(cr, cg, cb, gc.a, p, e, R);
+                        if (b < v1) { // line along v
+                            double[] q = p.clone(); q[v] = b + 1;
+                            Color cq = gridFade(cr, cg, cb, gc.a, q, e, R);
+                            if (cp.a + cq.a > 0) strip(r, p, q, v, u, cp, cq);
+                        }
+                        if (a < u1) { // line along u
+                            double[] q = p.clone(); q[u] = a + 1;
+                            Color cq = gridFade(cr, cg, cb, gc.a, q, e, R);
+                            if (cp.a + cq.a > 0) strip(r, p, q, u, v, cp, cq);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static Color gridFade(int r, int g, int b, int a, double[] p, double[] e, double R) {
+        double dx = p[0] - e[0], dy = p[1] - e[1], dz = p[2] - e[2];
+        double k = Math.max(0, 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / (R + 0.5));
+        return new Color(r, g, b, (int) (a * k * k));
+    }
+
+    /** A line from p to q along axis 'along', as a flat strip spread along axis 'across' (or a thin line). */
+    private void strip(meteordevelopment.meteorclient.renderer.Renderer3D r, double[] p, double[] q, int along, int across, Color cp, Color cq) {
+        double h = gridThickness.get() / 2;
+        if (h <= 0) {
+            r.line(p[0], p[1], p[2], q[0], q[1], q[2], cp, cq);
+            return;
+        }
+        double[] a1 = p.clone(), a2 = p.clone(), b1 = q.clone(), b2 = q.clone();
+        a1[along] -= h; a2[along] -= h; b1[along] += h; b2[along] += h;
+        a1[across] -= h; b1[across] -= h; a2[across] += h; b2[across] += h;
+        r.quad(a1[0], a1[1], a1[2], b1[0], b1[1], b1[2], b2[0], b2[1], b2[2], a2[0], a2[1], a2[2], cp, cq, cq, cp);
+    }
 
     // ---------------------------------------------------------------- model
 
@@ -488,9 +632,34 @@ public class MineArea extends Module {
         }
     }
 
+    /** Once per install (DefaultOn, after the config loads): hud-list-boxes was briefly on by default; switch it off. */
+    public static void onceDefaults() {
+        var mods = meteordevelopment.meteorclient.systems.modules.Modules.get();
+        MineArea m = mods == null ? null : mods.get(MineArea.class);
+        if (m == null) return;
+        java.nio.file.Path marker = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("mining-master").resolve("mine-area-hud-boxes-off");
+        if (java.nio.file.Files.exists(marker)) return;
+        try {
+            java.nio.file.Files.createDirectories(marker.getParent());
+            java.nio.file.Files.writeString(marker, "Mine Area hud-list-boxes was switched off once (the HUD shows just the box you're in).\n");
+            m.hudBoxes.set(false);
+        } catch (java.io.IOException ignored) {}
+    }
+
     private String label(int i) {
         Area a = areas().get(i);
         return a.name.isEmpty() ? "area " + (i + 1) : a.name;
+    }
+
+    private static String boxLabel(Box b, int j) {
+        return b.name.isEmpty() ? "box " + (j + 1) : b.name;
+    }
+
+    /** "Area > box" for the box of area i holding pos (just the area if none does). */
+    private String placeLabel(int i, BlockPos pos) {
+        List<Box> bs = areas().get(i).boxes;
+        for (int j = 0; j < bs.size(); j++) if (bs.get(j).contains(pos)) return label(i) + " \u203A " + boxLabel(bs.get(j), j);
+        return label(i);
     }
 
     private String dimNow() {
@@ -651,7 +820,7 @@ public class MineArea extends Module {
     }
 
     private void say(String msg) {
-        if (mc.player != null) mc.player.sendOverlayMessage(Component.literal("Mine Area: " + msg));
+        Notices.overlay(this, msg);
     }
 
     // ---------------------------------------------------------------- actions (shared by keys and panel)
@@ -1068,7 +1237,22 @@ public class MineArea extends Module {
             BlockPos feet = mc.player.blockPosition();
             int in = areaIndexAt(feet, true);
             if (in < 0) in = areaIndexAt(feet.below(), true);
-            out.add(in >= 0 ? new StatusHud.Line("In: " + label(in), StatusHud.ON) : new StatusHud.Line("In: no area", StatusHud.OFF));
+            BlockPos at = in >= 0 && areaIndexAt(feet, true) < 0 ? feet.below() : feet;
+            out.add(in >= 0 ? new StatusHud.Line("In: " + placeLabel(in, at), StatusHud.ON) : new StatusHud.Line("In: no area", StatusHud.OFF));
+            if (hudBoxes.get()) {
+                for (int i = 0; i < list.size(); i++) {
+                    Area a = list.get(i);
+                    if (!live(a) || a.completeBoxes() == 0) continue;
+                    out.add(new StatusHud.Line(label(i) + (a.rpc ? " (RPC)" : "") + ":", i == in ? StatusHud.ON : StatusHud.OFF));
+                    for (int j = 0; j < a.boxes.size(); j++) {
+                        Box b = a.boxes.get(j);
+                        if (!b.complete()) continue;
+                        boolean here = b.contains(at);
+                        out.add(new StatusHud.Line((here ? "  \u25B6 " : "     ") + boxLabel(b, j)
+                            + (b.anyY ? "" : "  Y " + b.minY() + "-" + b.maxY()), here ? StatusHud.ON : StatusHud.OFF));
+                    }
+                }
+            }
         }
         BlockPos aim = mc.player == null ? null : here();
         for (int i = 0; i < list.size(); i++) {
@@ -1085,7 +1269,7 @@ public class MineArea extends Module {
         if (tgt >= 0) out.add(new StatusHud.Line("New boxes go to: " + label(tgt), StatusHud.OFF));
         if (aim != null && mining > 0) {
             int ai = areaIndexAt(aim, false);
-            out.add(ai >= 0 ? new StatusHud.Line("Aimed block: inside (" + label(ai) + ")", StatusHud.ON) : new StatusHud.Line("Aimed block: outside", StatusHud.BAD));
+            out.add(ai >= 0 ? new StatusHud.Line("Aimed block: inside (" + placeLabel(ai, aim) + ")", StatusHud.ON) : new StatusHud.Line("Aimed block: outside", StatusHud.BAD));
         }
         return out;
     }
@@ -1102,8 +1286,9 @@ public class MineArea extends Module {
     }
 
     private void draw(Render3DEvent event) {
-        if (!render.get() || mc.player == null) return;
-        meteordevelopment.meteorclient.renderer.Renderer3D r = noEsp.get() && event.depthRenderer != null ? event.depthRenderer : event.renderer;
+        if ((!render.get() && !grid.get()) || mc.player == null) return;
+        boolean boxes = render.get() && !(grid.get() && gridOnly.get());
+        meteordevelopment.meteorclient.renderer.Renderer3D r = (noEsp.get() || com.sacdj.reachthrough.NoEsp.forced()) && event.depthRenderer != null ? event.depthRenderer : event.renderer;
         List<Area> list = areas();
         boolean anyUnfinished = list.stream().anyMatch(a -> a.boxes.stream().anyMatch(b -> !b.complete()));
         boolean showAim = markerOnlyFreecam.get() ? freecam() != null : freecam() != null || anyUnfinished;
@@ -1119,7 +1304,7 @@ public class MineArea extends Module {
                 Box b = a.boxes.get(j);
                 if (!b.complete()) {
                     // Unfinished boxes are always previewed (even in hidden areas) so you can see what you're marking.
-                    if (b.c1 != null) {
+                    if (b.c1 != null && render.get()) {
                         Box live = new Box(b.c1, aim != null ? aim : b.c1, b.anyY);
                         r.box(live.aabb().deflate(0.005), previewColor.get(), previewColor.get(), ShapeMode.Lines, 0);
                     }
@@ -1128,6 +1313,8 @@ public class MineArea extends Module {
                 if (a.hidden) continue;
                 boolean isAimed = aimed != null && aimed[0] == i && aimed[1] == j;
                 int brgb = b.color != null ? b.color : rgb; // a box's own colour beats its area's
+                if (grid.get()) drawGrid(event, b.aabb(), brgb);
+                if (!boxes) continue;
                 SettingColor c = isAimed ? aimedBoxColor.get() : withAlpha(brgb, boxColor.get().a);
                 // Sides/bottom pulled in a hair, top lifted a hair above the surface: no flicker, and the top face stays visible.
                 AABB raw = b.aabb();
@@ -1153,7 +1340,7 @@ public class MineArea extends Module {
                 }
             }
         }
-        if (aim != null && showAim) {
+        if (aim != null && showAim && render.get()) {
             r.box(new AABB(aim).inflate(0.02), previewColor.get(), previewColor.get(), ShapeMode.Lines, 0);
         }
     }

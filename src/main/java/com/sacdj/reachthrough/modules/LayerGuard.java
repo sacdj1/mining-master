@@ -1,5 +1,6 @@
 package com.sacdj.reachthrough.modules;
 
+import com.sacdj.reachthrough.Notices;
 import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 
 import meteordevelopment.meteorclient.settings.ColorSetting;
@@ -31,6 +32,7 @@ import java.util.List;
  * (almost) straight down / up, and the bypass key lifts everything while held. Optionally stops all
  * right-click interaction with blocks. Applies to manual mining, PacketMine and other mining modules alike.
  */
+@Works(Works.Where.Anywhere)
 public class LayerGuard extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgAbove = settings.createGroup("Above");
@@ -220,7 +222,7 @@ public class LayerGuard extends Module {
 
     private final Setting<Boolean> visualise = sgVisual.add(new BoolSetting.Builder()
         .name("visualise")
-        .description("Show the floor and ceiling limits as faint planes around you. Hidden inside solid ground, so you only see them where you've dug down/up to the limit.")
+        .description("Show the floor and ceiling limits around you (see style). Hidden inside solid ground unless through-walls is on.")
         .defaultValue(true)
         .build()
     );
@@ -259,9 +261,98 @@ public class LayerGuard extends Module {
         .build()
     );
 
+    public enum VisualStyle { Fade, Solid, Grid, Outline, Blocks }
+    public enum VisualShape { Square, Circle }
+
+    private final Setting<VisualStyle> style = sgVisual.add(new EnumSetting.Builder<VisualStyle>()
+        .name("style")
+        .description("Fade: a plane that fades out toward the edge. Solid: an even plane with a hard edge. Grid: only block grid lines. "
+            + "Outline: only a line around the edge of the area. Blocks: marks the protected blocks themselves, only where you've dug down/up to them.")
+        .defaultValue(VisualStyle.Fade)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<VisualShape> shape = sgVisual.add(new EnumSetting.Builder<VisualShape>()
+        .name("shape")
+        .description("A square or a circle around you.")
+        .defaultValue(VisualShape.Square)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Boolean> showFloor = sgVisual.add(new BoolSetting.Builder()
+        .name("show-floor")
+        .defaultValue(true)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Boolean> showCeiling = sgVisual.add(new BoolSetting.Builder()
+        .name("show-ceiling")
+        .defaultValue(true)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Integer> nearDistance = sgVisual.add(new IntSetting.Builder()
+        .name("only-when-near")
+        .description("Only show the floor when your feet are this many blocks above it or closer (the ceiling: your head below it). 0 = always.")
+        .defaultValue(0)
+        .range(0, 64)
+        .sliderRange(0, 16)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Boolean> onlyDug = sgVisual.add(new BoolSetting.Builder()
+        .name("only-dug-cells")
+        .description("Only draw over cells where the protected layer is uncovered (air on your side of it), not inside solid ground. Blocks style always does this.")
+        .defaultValue(false)
+        .visible(() -> visualise.get() && style.get() != VisualStyle.Blocks && style.get() != VisualStyle.Outline)
+        .build()
+    );
+
+    private final Setting<Boolean> throughWalls = sgVisual.add(new BoolSetting.Builder()
+        .name("through-walls")
+        .description("Draw on top of blocks instead of being hidden behind them.")
+        .defaultValue(false)
+        .visible(() -> !com.sacdj.reachthrough.NoEsp.forced() && visualise.get())
+        .build()
+    );
+
     private final Setting<Boolean> gridLines = sgVisual.add(new BoolSetting.Builder()
         .name("grid-lines")
-        .description("Also draw faint block grid lines on the planes.")
+        .description("Also draw block grid lines on the planes (Fade and Solid).")
+        .defaultValue(false)
+        .visible(() -> visualise.get() && (style.get() == VisualStyle.Fade || style.get() == VisualStyle.Solid))
+        .build()
+    );
+
+    private final Setting<Integer> lineAlpha = sgVisual.add(new IntSetting.Builder()
+        .name("line-opacity")
+        .description("How solid the lines are (grid, outline, block edges), in the floor/ceiling colour.")
+        .defaultValue(200)
+        .range(0, 255)
+        .sliderRange(0, 255)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Double> lineThickness = sgVisual.add(new DoubleSetting.Builder()
+        .name("line-thickness")
+        .description("Line thickness in blocks (0.0625 = one texture pixel), drawn as flat strips on the plane. 0 = the normal thin 1-pixel lines.")
+        .defaultValue(0.05)
+        .range(0, 0.25)
+        .sliderRange(0, 0.15)
+        .decimalPlaces(3)
+        .visible(visualise::get)
+        .build()
+    );
+
+    private final Setting<Boolean> pulse = sgVisual.add(new BoolSetting.Builder()
+        .name("pulse")
+        .description("Gently pulse the brightness so it's easier to notice.")
         .defaultValue(false)
         .visible(visualise::get)
         .build()
@@ -277,44 +368,140 @@ public class LayerGuard extends Module {
         if (showWhen.get() == ShowWhen.WhileMining && now - miningSeen > 3000) return;
 
         Integer low = lowestAllowedY(), high = highestAllowedY();
-        meteordevelopment.meteorclient.renderer.Renderer3D r = event.depthRenderer != null ? event.depthRenderer : event.renderer;
+        meteordevelopment.meteorclient.renderer.Renderer3D r = throughWalls.get() && !com.sacdj.reachthrough.NoEsp.forced() || event.depthRenderer == null ? event.renderer : event.depthRenderer;
         double px = net.minecraft.util.Mth.lerp(event.tickDelta, mc.player.xOld, mc.player.getX());
+        double py = net.minecraft.util.Mth.lerp(event.tickDelta, mc.player.yOld, mc.player.getY());
         double pz = net.minecraft.util.Mth.lerp(event.tickDelta, mc.player.zOld, mc.player.getZ());
+        float pulseK = pulse.get() ? (float) (0.65 + 0.35 * Math.sin(now / 300.0)) : 1f;
+        int near = nearDistance.get();
         // Floor plane sits on top of the first protected layer; ceiling plane under the first protected layer.
         // Mine Area box faces sit up to 2x face-offset off a block surface and are drawn see-through on top of
         // whatever is behind them, so the floor goes just ABOVE every box face and the ceiling just BELOW them.
         double lift = Math.max(0.0035, MineArea.faceOffsetNow() * 2.5);
-        if (low != null) plane(r, px, pz, low + lift, floorColor.get());
-        if (high != null) plane(r, px, pz, high + 1 - lift, ceilingColor.get());
+        if (low != null && showFloor.get() && (near == 0 || py - low <= near))
+            layer(r, px, pz, low + lift, low - 1, low, floorColor.get(), pulseK);
+        if (high != null && showCeiling.get() && (near == 0 || high + 1 - (py + mc.player.getEyeHeight()) <= near))
+            layer(r, px, pz, high + 1 - lift, high + 1, high, ceilingColor.get(), pulseK);
     }
 
-    /** A plane of block cells around (px, pz), alpha fading out with distance so it has no hard edge. */
-    private void plane(meteordevelopment.meteorclient.renderer.Renderer3D r, double px, double pz, double y, SettingColor base) {
+    /**
+     * One limit around (px, pz): the plane at height y, protecting blocks at layer protectedY, with openY the
+     * layer on your side of it (air there = the limit is uncovered).
+     */
+    private void layer(meteordevelopment.meteorclient.renderer.Renderer3D r, double px, double pz, double y, int protectedY, int openY,
+                       SettingColor base, float pulseK) {
         int rad = visualRadius.get();
-        int cx = (int) Math.floor(px), cz = (int) Math.floor(pz);
         double max = rad + 0.5;
+        boolean circle = shape.get() == VisualShape.Circle;
+        VisualStyle st = style.get();
+        meteordevelopment.meteorclient.utils.render.color.Color fill = scaled(base, base.a * pulseK);
+        meteordevelopment.meteorclient.utils.render.color.Color edge = scaled(base, lineAlpha.get() * pulseK);
+
+        if (st == VisualStyle.Outline) {
+            outline(r, px, pz, y, max, circle, edge);
+            return;
+        }
+        int cx = (int) Math.floor(px), cz = (int) Math.floor(pz);
+        net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos();
         for (int x = cx - rad; x <= cx + rad; x++) {
             for (int z = cz - rad; z <= cz + rad; z++) {
-                meteordevelopment.meteorclient.utils.render.color.Color c1 = fade(base, px, pz, x, z, max), c2 = fade(base, px, pz, x + 1, z, max);
-                meteordevelopment.meteorclient.utils.render.color.Color c3 = fade(base, px, pz, x + 1, z + 1, max), c4 = fade(base, px, pz, x, z + 1, max);
-                if (c1.a + c2.a + c3.a + c4.a == 0) continue;
-                r.quad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, c1, c2, c3, c4);
-                if (gridLines.get()) {
-                    r.line(x, y, z, x + 1, y, z, line(c1), line(c2));
-                    r.line(x, y, z, x, y, z + 1, line(c1), line(c4));
+                if (circle && dist(px, pz, x + 0.5, z + 0.5) > max) continue;
+                boolean needOpen = st == VisualStyle.Blocks || onlyDug.get();
+                if (needOpen) {
+                    if (!mc.level.getBlockState(pos.set(x, openY, z)).getCollisionShape(mc.level, pos).isEmpty()) continue;
+                    if (st == VisualStyle.Blocks && mc.level.getBlockState(pos.set(x, protectedY, z)).isAir()) continue;
+                }
+                switch (st) {
+                    case Fade -> {
+                        var c1 = fade(fill, px, pz, x, z, max); var c2 = fade(fill, px, pz, x + 1, z, max);
+                        var c3 = fade(fill, px, pz, x + 1, z + 1, max); var c4 = fade(fill, px, pz, x, z + 1, max);
+                        if (c1.a + c2.a + c3.a + c4.a == 0) continue;
+                        r.quad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, c1, c2, c3, c4);
+                        if (gridLines.get()) {
+                            flat(r, x, y, z, x + 1, y, z, fade(edge, px, pz, x, z, max), fade(edge, px, pz, x + 1, z, max));
+                            flat(r, x, y, z, x, y, z + 1, fade(edge, px, pz, x, z, max), fade(edge, px, pz, x, z + 1, max));
+                        }
+                    }
+                    case Solid -> {
+                        r.quad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, fill);
+                        if (gridLines.get()) {
+                            flat(r, x, y, z, x + 1, y, z, edge);
+                            flat(r, x, y, z, x, y, z + 1, edge);
+                        }
+                    }
+                    case Grid -> {
+                        flat(r, x, y, z, x + 1, y, z, fade(edge, px, pz, x, z, max), fade(edge, px, pz, x + 1, z, max));
+                        flat(r, x, y, z, x, y, z + 1, fade(edge, px, pz, x, z, max), fade(edge, px, pz, x, z + 1, max));
+                    }
+                    case Blocks -> {
+                        r.quad(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1, fill);
+                        flat(r, x, y, z, x + 1, y, z, edge);
+                        flat(r, x + 1, y, z, x + 1, y, z + 1, edge);
+                        flat(r, x + 1, y, z + 1, x, y, z + 1, edge);
+                        flat(r, x, y, z + 1, x, y, z, edge);
+                    }
+                    default -> {}
                 }
             }
         }
     }
 
-    private static meteordevelopment.meteorclient.utils.render.color.Color fade(SettingColor base, double px, double pz, double x, double z, double max) {
-        double d = Math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz));
-        double k = Math.max(0, 1 - d / max);
-        return new meteordevelopment.meteorclient.utils.render.color.Color(base.r, base.g, base.b, (int) (base.a * k * k));
+    private void outline(meteordevelopment.meteorclient.renderer.Renderer3D r, double px, double pz, double y, double max, boolean circle,
+                         meteordevelopment.meteorclient.utils.render.color.Color c) {
+        if (circle) {
+            int n = 48;
+            for (int i = 0; i < n; i++) {
+                double a1 = Math.PI * 2 * i / n, a2 = Math.PI * 2 * (i + 1) / n;
+                flat(r, px + Math.cos(a1) * max, y, pz + Math.sin(a1) * max, px + Math.cos(a2) * max, y, pz + Math.sin(a2) * max, c);
+            }
+            return;
+        }
+        int rad = visualRadius.get();
+        int cx = (int) Math.floor(px), cz = (int) Math.floor(pz);
+        double x1 = cx - rad, x2 = cx + rad + 1, z1 = cz - rad, z2 = cz + rad + 1;
+        flat(r, x1, y, z1, x2, y, z1, c);
+        flat(r, x2, y, z1, x2, y, z2, c);
+        flat(r, x2, y, z2, x1, y, z2, c);
+        flat(r, x1, y, z2, x1, y, z1, c);
     }
 
-    private static meteordevelopment.meteorclient.utils.render.color.Color line(meteordevelopment.meteorclient.utils.render.color.Color c) {
-        return new meteordevelopment.meteorclient.utils.render.color.Color(c.r, c.g, c.b, Math.min(255, c.a * 3));
+    /** A line on the horizontal plane at y: a flat strip line-thickness wide (ends stretched so corners close), or a thin line. */
+    private void flat(meteordevelopment.meteorclient.renderer.Renderer3D r, double x1, double y1, double z1, double x2, double y2, double z2,
+                      meteordevelopment.meteorclient.utils.render.color.Color c1, meteordevelopment.meteorclient.utils.render.color.Color c2) {
+        double h = lineThickness.get() / 2;
+        if (h <= 0) {
+            r.line(x1, y1, z1, x2, y2, z2, c1, c2);
+            return;
+        }
+        double dx = x2 - x1, dz = z2 - z1, len = Math.sqrt(dx * dx + dz * dz);
+        if (len < 1e-9) return;
+        double ux = dx / len * h, uz = dz / len * h; // along the line, half thickness
+        double nx = -uz, nz = ux;                    // across it
+        double ax = x1 - ux, az = z1 - uz, bx = x2 + ux, bz = z2 + uz;
+        // a hair toward your eyes, so the strip doesn't flicker against the plane it lies on
+        double off = mc.player != null && mc.player.getEyeY() < y1 ? -0.002 : 0.002;
+        y1 += off;
+        y2 += off;
+        r.quad(ax + nx, y1, az + nz, bx + nx, y2, bz + nz, bx - nx, y2, bz - nz, ax - nx, y1, az - nz, c1, c2, c2, c1);
+    }
+
+    private void flat(meteordevelopment.meteorclient.renderer.Renderer3D r, double x1, double y1, double z1, double x2, double y2, double z2,
+                      meteordevelopment.meteorclient.utils.render.color.Color c) {
+        flat(r, x1, y1, z1, x2, y2, z2, c, c);
+    }
+
+    private static double dist(double ax, double az, double bx, double bz) {
+        return Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+    }
+
+    private static meteordevelopment.meteorclient.utils.render.color.Color scaled(SettingColor base, double alpha) {
+        return new meteordevelopment.meteorclient.utils.render.color.Color(base.r, base.g, base.b, (int) Math.max(0, Math.min(255, alpha)));
+    }
+
+    private static meteordevelopment.meteorclient.utils.render.color.Color fade(meteordevelopment.meteorclient.utils.render.color.Color base,
+                                                                                 double px, double pz, double x, double z, double max) {
+        double k = Math.max(0, 1 - dist(x, z, px, pz) / max);
+        return new meteordevelopment.meteorclient.utils.render.color.Color(base.r, base.g, base.b, (int) (base.a * k * k));
     }
 
     public LayerGuard() {
@@ -462,7 +649,7 @@ public class LayerGuard extends Module {
         int floor = keyFloor();
         maxFloorY.set(floor);
         maxFloorOn.set(true);
-        info("Max floor set to %d (the layer you're standing on): nothing above Y %d can be broken.", floor, floor + 1 + maxOffset.get());
+        Notices.info(this, "Max floor set to %d (the layer you're standing on): nothing above Y %d can be broken.", floor, floor + 1 + maxOffset.get());
     }
 
     private void setYToFloor() {
@@ -470,7 +657,7 @@ public class LayerGuard extends Module {
         int floor = keyFloor();
         overrideLevel.set(floor);
         overrideY.set(true);
-        info("Min floor (override Y) set to %d (the layer you're standing on).", floor);
+        Notices.info(this, "Min floor (override Y) set to %d (the layer you're standing on).", floor);
     }
 
     @Override

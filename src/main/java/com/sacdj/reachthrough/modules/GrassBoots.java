@@ -20,6 +20,7 @@ import java.util.List;
  * Grass Boots visualizer: the grid of blocks under you that the boots affect, coloured by what each block is:
  * grass (green), dirt (brown), or something the boots don't touch (grey).
  */
+@Works(Works.Where.MiningMasters)
 public class GrassBoots extends Module {
     public enum GridMode { Centered, Aligned }
 

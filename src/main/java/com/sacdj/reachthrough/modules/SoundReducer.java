@@ -54,6 +54,7 @@ import java.util.Set;
  * near it, its category, pitch and distance. Several entries for the same sound are fine: the most specific one
  * whose conditions all hold wins.
  */
+@Works(Works.Where.Anywhere)
 public class SoundReducer extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
