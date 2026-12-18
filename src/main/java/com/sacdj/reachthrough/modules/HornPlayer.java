@@ -559,6 +559,7 @@ public class HornPlayer extends Module {
 
     private void stop(String why) {
         playing = false;
+        if (restoreTicks > 0) { restoreTicks = 0; restoreLook(); }
         Notices.info(this, "%s", why);
     }
 
@@ -1093,7 +1094,8 @@ public class HornPlayer extends Module {
             mc.player.getInventory().setSelectedSlot(prev);
             con.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
         }
-        con.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(mc.player.getYRot(), mc.player.getXRot(), ground, wall));
+        // your real look goes back 2 ticks later: DiamondFire reads the angle a moment after the punch, not at it
+        restoreTicks = moveCamera.get() ? 0 : 2;
         ourClick = false;
     }
 
@@ -1125,8 +1127,18 @@ public class HornPlayer extends Module {
         while (!clicks.isEmpty() && now - clicks.peekFirst().at() > 1200) missed(clicks.removeFirst());
     }
 
+    /** Ticks until your real look is sent again after a note (0 = nothing to send). */
+    private int restoreTicks;
+
+    private void restoreLook() {
+        if (mc.player == null || mc.getConnection() == null) return;
+        mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(mc.player.getYRot(), mc.player.getXRot(),
+            mc.player.onGround(), mc.player.horizontalCollision));
+    }
+
     @EventHandler
     private void onTickClicks(TickEvent.Pre e) {
+        if (restoreTicks > 0 && --restoreTicks == 0) restoreLook();
         long now = System.currentTimeMillis();
         if (!clicks.isEmpty()) expireClicks(now);
         if (mc.player == null) return;
