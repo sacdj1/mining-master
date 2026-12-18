@@ -87,8 +87,8 @@ public class HornPlayer extends Module {
 
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
         .name("no-interact")
-        .description("The instrument only plays when you punch air. If a block or someone is in reach where a note points, turn sideways to where there's only air (the note's up/down angle stays).")
-        .defaultValue(true)
+        .description("Notes are always sent as a punch at the air, so they never start breaking a block or hit someone. On: also turn sideways, when it can, so nothing is in reach where a note points (the up/down angle stays). A note is never left out for it.")
+        .defaultValue(false)
         .build());
 
     private final Setting<Boolean> moveCamera = sgGeneral.add(new BoolSetting.Builder()
@@ -855,11 +855,7 @@ public class HornPlayer extends Module {
         float yaw = mc.player.getYRot();
         if (noInteract.get()) {
             Float free = airYaw(yaw, angle);
-            if (free == null) {
-                Notices.warn(this, "No air to punch at %.0f° (blocks or players all around in reach): note left out.", angle);
-                return;
-            }
-            yaw = free;
+            if (free != null) yaw = free; // no clear way (the floor when looking down): punch the air anyway
         }
         float y = yaw;
         if (moveCamera.get()) {
@@ -884,7 +880,7 @@ public class HornPlayer extends Module {
     /** Nothing (block or entity) along this look within reach, with a margin. */
     private boolean air(float yaw, float pitch) {
         var eye = mc.player.getEyePosition();
-        double reach = Math.max(mc.player.blockInteractionRange(), mc.player.entityInteractionRange()) + 1;
+        double reach = Math.max(mc.player.blockInteractionRange(), mc.player.entityInteractionRange());
         double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
         var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
         var end = eye.add(dir.scale(reach));
