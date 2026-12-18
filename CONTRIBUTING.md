@@ -22,6 +22,8 @@ Each module has a mark in the Asteroid GUI that tells players where it works:
 | 🔥 | `@Works(Works.Where.DiamondFire)` | Works on any DiamondFire plot, but not on other servers |
 | *(none)* | `@Works(Works.Where.Anywhere)` | Works on any server |
 
+Two more marks are added automatically, you don't set them: **✔** on modules that work on Mining Masters because Asteroid doesn't block them as cheats (and our own *anywhere* modules), and **✎** on Asteroid modules that Mining Master changes (the Modified category).
+
 Put the annotation right above your module class and pick the **narrowest one that's true**:
 
 ```java

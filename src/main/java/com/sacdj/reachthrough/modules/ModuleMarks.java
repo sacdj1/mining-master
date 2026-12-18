@@ -36,11 +36,25 @@ public class ModuleMarks extends Module {
         .onChanged(v -> refresh())
         .build());
 
+    private final Setting<String> allowed = sgGeneral.add(new StringSetting.Builder()
+        .name("works-on-mining-masters-mark")
+        .description("Put before Asteroid modules that Asteroid doesn't block on servers (not cheats), so they work on Mining Masters, and Mining Master's own modules that work anywhere. Cheat modules (blocked there) get no mark. Empty = off.")
+        .defaultValue("\u2714")
+        .onChanged(v -> refresh())
+        .build());
+
+    private final Setting<String> modified = sgGeneral.add(new StringSetting.Builder()
+        .name("modified-mark")
+        .description("Put before Asteroid modules that Mining Master changes (the Modified category). Empty = off.")
+        .defaultValue("\u270E")
+        .onChanged(v -> refresh())
+        .build());
+
     /** Module name -> its title before any mark. */
     private static final Map<String, String> base = new HashMap<>();
 
     public ModuleMarks() {
-        super(ReachThroughAddon.CATEGORY, "module-marks", "Marks modules with where they work: ⛏ only on Mining Masters, 🔥 only on DiamondFire. Turn off to hide the marks.");
+        super(ReachThroughAddon.CATEGORY, "module-marks", "Marks modules with where they work: ⛏ only on Mining Masters, 🔥 only on DiamondFire, ✔ works on Mining Masters (not blocked as a cheat), ✎ changed by Mining Master. Turn off to hide the marks.");
     }
 
     @Override
@@ -55,12 +69,12 @@ public class ModuleMarks extends Module {
 
     private String markFor(Module m) {
         Works w = m.getClass().getAnnotation(Works.class);
-        if (w == null) return "";
-        return switch (w.value()) {
-            case MiningMasters -> pickaxe.get();
-            case DiamondFire -> fire.get();
-            case Anywhere -> "";
-        };
+        String where;
+        if (w != null && w.value() == Works.Where.MiningMasters) where = pickaxe.get();
+        else if (w != null && w.value() == Works.Where.DiamondFire) where = fire.get();
+        else where = m.isCheat ? "" : allowed.get(); // not blocked by Asteroid's cheat filter: works on Mining Masters
+        String mod = com.sacdj.reachthrough.ModifiedCategory.isModified(m) ? modified.get().strip() : "";
+        return (mod + " " + where.strip()).strip();
     }
 
     private void refresh() {

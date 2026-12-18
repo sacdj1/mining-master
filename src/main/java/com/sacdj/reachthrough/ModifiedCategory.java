@@ -28,6 +28,12 @@ public final class ModifiedCategory {
 
     private ModifiedCategory() {}
 
+    /** One of Asteroid's own modules that Mining Master changes. */
+    public static boolean isModified(Module m) {
+        for (Class<? extends Module> c : MODULES) if (c.isInstance(m)) return true;
+        return false;
+    }
+
     /** After all modules exist (onInitialize). */
     @SuppressWarnings("unchecked")
     public static void install() {
