@@ -79,6 +79,12 @@ public class HornPlayer extends Module {
         .sliderRange(50, 1000)
         .build());
 
+    private final Setting<Boolean> autoCooldown = sgGeneral.add(new BoolSetting.Builder()
+        .name("auto-cooldown")
+        .description("Never wait less than the instrument's own cooldown (the overlay on it, timed each note), and when a note still goes silent for coming too soon, wait a little longer from then on.")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Boolean> background = sgGeneral.add(new BoolSetting.Builder()
         .name("background")
         .description("Play while doing other things: keep the instrument anywhere in your hotbar and hold what you like; for each note it's in your hand only for that moment, then you're back on your item.")
@@ -222,7 +228,28 @@ public class HornPlayer extends Module {
     private double slope = SLOPE0, intercept = INTERCEPT0;
 
     /** Clicks still waiting for their sound, oldest first: the server's answer can come after the next click. */
-    private record Click(float angle, long at) {}
+    private record Click(float angle, long at, long gap, boolean ours) {}
+    /** auto-cooldown: the gap that turned out to be needed (0 = none learned). */
+    private long learnedCooldown;
+
+    private long cooldownMs() {
+        if (!autoCooldown.get()) return cooldown.get();
+        return Math.max(cooldown.get(), Math.max(learnedCooldown, measuredCooldown > 0 ? measuredCooldown + 25 : 0));
+    }
+
+    /** How long the server's own cooldown on the instrument lasted last time (the overlay on it), 0 = not seen. */
+    private long measuredCooldown, cdStart;
+    private boolean cdWas;
+
+    /** The instrument you play with: in your hand, or (background) in the hotbar. */
+    private ItemStack hornStack() {
+        if (mc.player == null) return ItemStack.EMPTY;
+        if (holding()) return mc.player.getMainHandItem();
+        int i = hornSlot();
+        return background.get() && i >= 0 ? mc.player.getInventory().getItem(i) : ItemStack.EMPTY;
+    }
+
+    private boolean onCooldown(ItemStack st) { return !st.isEmpty() && mc.player.getCooldowns().isOnCooldown(st); }
     private final java.util.ArrayDeque<Click> clicks = new java.util.ArrayDeque<>();
     private float ourAngle;
     private boolean ourClick;
@@ -832,14 +859,14 @@ public class HornPlayer extends Module {
             if (loop.get()) {
                 index = 0;
                 shift = 0;
-                startedAt = now + Math.max(cooldown.get(), stepMs.get());
+                startedAt = now + Math.max(cooldownMs(), stepMs.get());
                 return;
             }
             stop("Song done.");
             return;
         }
         if (songTime < song.get(index).at()) return;
-        if (now - lastClick < cooldown.get()) return;
+        if (now - lastClick < cooldownMs() || onCooldown(hornStack())) return; // the overlay on the instrument: not ready yet
         // Skip: of the notes already due, play the newest. Wait: play the next one and let the rest wait as long.
         if (late.get() == Late.Skip) while (index + 1 < song.size() && song.get(index + 1).at() <= songTime) index++;
         Note n = song.get(index++);
@@ -924,8 +951,41 @@ public class HornPlayer extends Module {
     @EventHandler
     private void onSend(PacketEvent.Send e) {
         if (!(e.packet instanceof ServerboundPunchPacket) || !(holding() || ourClick)) return;
-        clicks.addLast(new Click(ourClick ? ourAngle : mc.player.getXRot(), System.currentTimeMillis()));
+        long now = System.currentTimeMillis();
+        clicks.addLast(new Click(ourClick ? ourAngle : mc.player.getXRot(), now, lastPunch == 0 ? Long.MAX_VALUE : now - lastPunch, ourClick));
+        lastPunch = now;
         while (clicks.size() > 16) clicks.removeFirst();
+    }
+
+    private long lastPunch;
+
+    /** Clicks that never got a sound: if one of ours came quickly after the last, the cooldown is longer than we wait. */
+    private void missed(Click c) {
+        if (!c.ours() || !playing || !autoCooldown.get() || c.gap() == Long.MAX_VALUE) return;
+        if (c.gap() >= cooldownMs() + 150) return; // not about speed (someone in the way, lag...)
+        long need = Math.min(2000, c.gap() + 50);
+        if (need <= learnedCooldown) return;
+        learnedCooldown = need;
+        Notices.info(this, "A note %d ms after the last one went silent: waiting %d ms between notes now.", c.gap(), cooldownMs());
+    }
+
+    private void expireClicks(long now) {
+        while (!clicks.isEmpty() && now - clicks.peekFirst().at() > 1200) missed(clicks.removeFirst());
+    }
+
+    @EventHandler
+    private void onTickClicks(TickEvent.Pre e) {
+        long now = System.currentTimeMillis();
+        if (!clicks.isEmpty()) expireClicks(now);
+        if (mc.player == null) return;
+        // the server puts the instrument on cooldown after each note (the overlay on it): time it
+        boolean on = onCooldown(hornStack());
+        if (on && !cdWas) cdStart = now;
+        else if (!on && cdWas && cdStart > 0) {
+            long d = now - cdStart;
+            if (d >= 50 && d <= 5000) measuredCooldown = d;
+        }
+        cdWas = on;
     }
 
     /** How far a heard pitch may be from the line and still count (cents). Wrongly matched clicks are 100+ off. */
@@ -935,7 +995,7 @@ public class HornPlayer extends Module {
     private void onSound(PlaySoundEvent e) {
         if (clicks.isEmpty() || mc.player == null || e.sound == null) return;
         long now = System.currentTimeMillis();
-        while (!clicks.isEmpty() && now - clicks.peekFirst().at() > 1500) clicks.removeFirst();
+        expireClicks(now);
         if (clicks.isEmpty()) return;
         SoundInstance s = e.sound;
         String id;
@@ -947,16 +1007,27 @@ public class HornPlayer extends Module {
         if (!id.contains(NOTE_SOUND)) return; // footsteps and the like
         if (!s.isRelative() && mc.player.distanceToSqr(s.getX(), s.getY(), s.getZ()) > 4 * 4) return;
         float pitch = s instanceof AbstractSoundInstanceAccessor a ? a.reachthrough$getPitch() : 1f;
-        // the oldest waiting click is the one this sound answers
-        Click c = clicks.removeFirst();
+        // the oldest waiting click whose note this is; the ones before it got no sound
+        Click c = null;
+        for (Click k : clicks) {
+            double ex = intercept - k.angle() * slope;
+            if (ex > 0 && Math.abs(1200 * Math.log(pitch / ex) / Math.log(2)) <= 50) { c = k; break; }
+        }
+        if (c == null) c = clicks.peekFirst();
+        while (!clicks.isEmpty()) {
+            Click k = clicks.removeFirst();
+            if (k == c) break;
+            missed(k);
+        }
         double expect = intercept - c.angle() * slope;
         double cents = expect > 0 ? 1200 * Math.log(pitch / expect) / Math.log(2) : Double.NaN;
         if (chatHeard.get()) info("%.1f° → %s (pitch %.3f, %+.0f cents from the line)", c.angle(), noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch, cents);
         if (!learn.get()) return;
         // only the straight part of the line (past where it reaches 0.5 the pitch wraps), and only sounds that fit it
         if (c.angle() < UP || c.angle() > maxAngle() || pitch <= 0.5f || pitch >= 2f || !(Math.abs(cents) <= TRUST_CENTS)) return;
-        heard.removeIf(o -> Math.round(o.angle() * 10) == Math.round(c.angle() * 10));
-        heard.add(new Heard(c.angle(), pitch));
+        float at = c.angle();
+        heard.removeIf(o -> Math.round(o.angle() * 10) == Math.round(at * 10));
+        heard.add(new Heard(at, pitch));
         refit();
         save();
     }
@@ -1029,7 +1100,8 @@ public class HornPlayer extends Module {
     /** For .horn: the line in use. */
     public String lineInfo() {
         load();
-        return String.format(Locale.ROOT, "pitch = %.4f - angle × %.5f (%d clicks learned): F#5 at %.1f°, F#4 at %.1f°, F#3 at %.1f°",
-            intercept, slope, heard.size(), (intercept - 2) / slope, (intercept - 1) / slope, maxAngle());
+        return String.format(Locale.ROOT, "pitch = %.4f - angle × %.5f (%d clicks learned): F#5 at %.1f°, F#4 at %.1f°, F#3 at %.1f°. Notes at least %d ms apart%s. Instrument cooldown seen: %s.",
+            intercept, slope, heard.size(), (intercept - 2) / slope, (intercept - 1) / slope, maxAngle(), cooldownMs(),
+            learnedCooldown > cooldown.get() && autoCooldown.get() ? " (learned)" : "", measuredCooldown > 0 ? measuredCooldown + " ms" : "not yet");
     }
 }
