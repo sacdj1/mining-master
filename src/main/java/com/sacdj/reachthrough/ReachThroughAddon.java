@@ -71,7 +71,7 @@ public class ReachThroughAddon extends MeteorAddon {
             com.sacdj.reachthrough.modules.Extras.class, com.sacdj.reachthrough.modules.FallPreventer.class, com.sacdj.reachthrough.modules.DiscordRpc.class,
             com.sacdj.reachthrough.modules.LineGuard.class, com.sacdj.reachthrough.modules.GuiHelpers.class, com.sacdj.reachthrough.modules.ClearSlots.class,
             com.sacdj.reachthrough.modules.LayerGuard.class, com.sacdj.reachthrough.modules.OnJoinDf.class, com.sacdj.reachthrough.modules.MineArea.class,
-            com.sacdj.reachthrough.modules.HornPlayer.class);
+            com.sacdj.reachthrough.modules.HornPlayer.class, com.sacdj.reachthrough.modules.Snowball.class);
         BreakIndicatorsNoEsp.install();
         BlockSelectionThickness.install();
         SelectionColorSync.install();

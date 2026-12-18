@@ -129,6 +129,39 @@ public class Snowball extends Module {
         .build()
     );
 
+    // Don't waste
+
+    private final SettingGroup sgBlock = settings.createGroup("Don't Waste");
+
+    public enum BlockWhen { AnySnow, AllSnow }
+
+    private final Setting<Boolean> blockThrow = sgBlock.add(new BoolSetting.Builder()
+        .name("block-throw-on-snow")
+        .description("Don't let you throw the snowball when the highlighted area already has snow blocks (snow-blocks list) in it.")
+        .defaultValue(true)
+        .build()
+    );
+
+    private final Setting<BlockWhen> blockWhen = sgBlock.add(new EnumSetting.Builder<BlockWhen>()
+        .name("block-when")
+        .description("AnySnow: any block of the area is already snow. AllSnow: only when the whole area is snow already.")
+        .defaultValue(BlockWhen.AnySnow)
+        .visible(blockThrow::get)
+        .build()
+    );
+
+    private final Setting<Boolean> sneakOverride = sgBlock.add(new BoolSetting.Builder()
+        .name("sneak-to-throw-anyway")
+        .description("Sneaking lets the snowball go even onto snow.")
+        .defaultValue(true)
+        .visible(blockThrow::get)
+        .build()
+    );
+
+    /** The area under the last frame's aim: how many of its blocks are snow, how many blocks, when. */
+    private int lastSnow, lastArea;
+    private long lastAt, lastWarn;
+
     private final ProjectileEntitySimulator sim = new ProjectileEntitySimulator();
 
     public Snowball() {
@@ -166,18 +199,42 @@ public class Snowball extends Module {
             }
             if (sim.pos.y < mc.level.getMinY() - 16) break;
         }
-        if (hit == null) return;
+        if (hit == null) { lastAt = 0; return; }
 
         // Whichever face it hits, the block it hits is the middle of a flat layer at that block's height.
         BlockPos center = hit.getBlockPos();
         int half = (size.get() - 1) / 2, extra = (size.get() - 1) % 2; // even sizes lean to the positive side
+        int snowCount = 0, area = 0;
         for (int a = -half; a <= half + extra; a++) {
             for (int b = -half; b <= half + extra; b++) {
                 BlockPos p = center.offset(a, 0, b);
-                boolean snow = showSnow.get() && snowBlocks.get().contains(mc.level.getBlockState(p).getBlock());
+                boolean isSnow = snowBlocks.get().contains(mc.level.getBlockState(p).getBlock());
+                area++;
+                if (isSnow) snowCount++;
+                boolean snow = showSnow.get() && isSnow;
                 r.box(p, snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get(), 0);
             }
         }
         r.box(center, sideColor.get(), centerColor.get(), ShapeMode.Lines, 0);
+        lastSnow = snowCount;
+        lastArea = area;
+        lastAt = System.currentTimeMillis();
+    }
+
+    @EventHandler
+    private void onUse(meteordevelopment.meteorclient.events.entity.player.InteractItemEvent e) {
+        if (!blockThrow.get() || mc.player == null || !allowed()) return;
+        if (!mc.player.getItemInHand(e.hand).is(Items.SNOWBALL)) return;
+        if (sneakOverride.get() && mc.player.isShiftKeyDown()) return;
+        // the area drawn this very moment (rendering every frame); no fresh aim = nothing to judge, let it go
+        if (System.currentTimeMillis() - lastAt > 250 || lastSnow == 0) return;
+        if (blockWhen.get() == BlockWhen.AllSnow && lastSnow < lastArea) return;
+        e.toReturn = net.minecraft.world.InteractionResult.FAIL;
+        long now = System.currentTimeMillis();
+        if (now - lastWarn > 1500) {
+            lastWarn = now;
+            com.sacdj.reachthrough.Notices.warn(this, "Not thrown: %d of the %d blocks there are already snow%s.", lastSnow, lastArea,
+                sneakOverride.get() ? " (sneak to throw anyway)" : "");
+        }
     }
 }
