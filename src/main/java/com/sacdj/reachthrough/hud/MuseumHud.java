@@ -53,8 +53,8 @@ public class MuseumHud extends HudElement {
 
     private final Setting<Boolean> hermit = sgGeneral.add(new BoolSetting.Builder()
         .name("hermit-score")
-        .description("Also show your Hermit Score (from the Museum menu).")
-        .defaultValue(false)
+        .description("Also show your Hermit Score and Hermit Tag, the next tag and how much score it still needs (from the Museum menu's Museum Progression item).")
+        .defaultValue(true)
         .build());
 
     private final Setting<Boolean> shadow = sgGeneral.add(new BoolSetting.Builder()
@@ -72,6 +72,7 @@ public class MuseumHud extends HudElement {
     private static final Color BAR_FG = new Color(110, 230, 110, 255);
     private static final Color GOLD = new Color(255, 200, 60);
     private static final Color ARTIFACT = new Color(200, 130, 255, 255);
+    private static final Color HERMIT = new Color(203, 101, 255, 255);
 
     private final Setting<meteordevelopment.meteorclient.systems.hud.Alignment> alignment = Rows.alignmentSetting(sgGeneral);
 
@@ -97,7 +98,15 @@ public class MuseumHud extends HudElement {
                 rows.text("Artifacts " + p.artifacts() + "/" + p.artifactsTotal(), p.artifacts() >= p.artifactsTotal() ? StatusHud.ON : ARTIFACT);
                 if (bar.get() && p.artifactsTotal() > 0) rows.bar((double) p.artifacts() / p.artifactsTotal(), ARTIFACT);
             }
-            if (hermit.get() && p.hermit() >= 0) rows.text("Hermit Score: " + p.hermit(), StatusHud.INFO);
+            if (hermit.get() && p.hermit() >= 0) {
+                rows.text("Hermit Score " + p.hermit() + (p.hermitTag().isEmpty() ? "" : "  " + p.hermitTag()), HERMIT);
+                if (!p.nextTag().isEmpty() && p.nextScore() > 0) {
+                    int more = p.nextScore() - p.hermit();
+                    rows.text(more > 0 ? "Next " + p.nextTag() + " at " + p.nextScore() + ": " + more + " to go"
+                        : "Next " + p.nextTag() + ": reached, open the Museum", more > 0 ? StatusHud.INFO : StatusHud.ON);
+                    if (bar.get() && p.nextScore() > 0) rows.bar(Math.min(1, (double) p.hermit() / p.nextScore()), HERMIT);
+                }
+            }
         } else if (index && ii.museumCounts()[0] + ii.museumCounts()[1] > 0) {
             int[] c = ii.museumCounts();
             int total = c[0] + c[1];

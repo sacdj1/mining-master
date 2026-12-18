@@ -29,7 +29,9 @@ import java.util.regex.Pattern;
  * open item page belongs to, so the item index can count per collection.
  */
 public final class MuseumProgress {
-    public record Progress(int items, int itemsTotal, int artifacts, int artifactsTotal, double totalPct, int hermit) {}
+    /** hermitTag / nextTag: the Hermit Tag now and the next one ("" = not known), nextScore: the score the next tag needs (-1 = none). */
+    public record Progress(int items, int itemsTotal, int artifacts, int artifactsTotal, double totalPct, int hermit,
+                           String hermitTag, String nextTag, int nextScore) {}
 
     /** One entry of the Collections menu. Locked ones have no name, only what unlocks them. */
     public record Collection(String name, boolean locked, String requirement) {}
@@ -37,7 +39,9 @@ public final class MuseumProgress {
     private static final Pattern ITEMS = Pattern.compile("(?i)\\bitems:.*?\\[(\\d+)\\s*/\\s*(\\d+)]");
     private static final Pattern ARTIFACTS = Pattern.compile("(?i)\\bartifacts:.*?\\[(\\d+)\\s*/\\s*(\\d+)]");
     private static final Pattern TOTAL = Pattern.compile("(?i)\\btotal:.*?(\\d+(?:\\.\\d+)?)\\s*%");
-    private static final Pattern HERMIT = Pattern.compile("(?i)hermit score:\\s*(\\d+)");
+    private static final Pattern HERMIT = Pattern.compile("(?i)hermit score:\\D*(\\d+)");
+    /** "☆ Hermit Tag: [⌘] → [|⌘|] (70 Score)", or just the tag once there's no next one. */
+    private static final Pattern TAG = Pattern.compile("(?i)hermit tag:\\s*(.+?)\\s*(?:→\\s*(.+?)\\s*\\((\\d+)\\s*score\\))?\\s*$");
 
     private static String server;
     private static Progress progress;
@@ -71,7 +75,8 @@ public final class MuseumProgress {
                     Properties p = new Properties();
                     try (var in = Files.newBufferedReader(f, StandardCharsets.UTF_8)) { p.load(in); }
                     if (p.containsKey("items")) progress = new Progress(i(p, "items"), i(p, "itemsTotal"), i(p, "artifacts"), i(p, "artifactsTotal"),
-                        Double.parseDouble(p.getProperty("totalPct", "-1")), i(p, "hermit"));
+                        Double.parseDouble(p.getProperty("totalPct", "-1")), i(p, "hermit"),
+                        p.getProperty("hermitTag", ""), p.getProperty("nextTag", ""), p.containsKey("nextScore") ? i(p, "nextScore") : -1);
                     collections = parseCollections(p.getProperty("collections", ""));
                 }
             } catch (Exception ignored) {}
@@ -189,6 +194,9 @@ public final class MuseumProgress {
             out.setProperty("artifactsTotal", "" + progress.artifactsTotal());
             out.setProperty("totalPct", "" + progress.totalPct());
             out.setProperty("hermit", "" + progress.hermit());
+            out.setProperty("hermitTag", progress.hermitTag());
+            out.setProperty("nextTag", progress.nextTag());
+            out.setProperty("nextScore", "" + progress.nextScore());
         }
         StringBuilder cs = new StringBuilder();
         for (Collection c : collections) {
@@ -206,7 +214,8 @@ public final class MuseumProgress {
     private static void read(ItemStack st) {
         ItemLore lore = st.get(DataComponents.LORE);
         if (lore == null) return;
-        int items = -1, itemsTotal = -1, arts = -1, artsTotal = -1, hermit = -1;
+        int items = -1, itemsTotal = -1, arts = -1, artsTotal = -1, hermit = -1, nextScore = -1;
+        String tag = "", next = "";
         double pct = -1;
         for (Component c : lore.lines()) {
             String l = c.getString();
@@ -215,9 +224,13 @@ public final class MuseumProgress {
             else if ((m = ITEMS.matcher(l)).find()) { items = Integer.parseInt(m.group(1)); itemsTotal = Integer.parseInt(m.group(2)); }
             else if ((m = TOTAL.matcher(l)).find()) pct = Double.parseDouble(m.group(1));
             if ((m = HERMIT.matcher(l)).find()) hermit = Integer.parseInt(m.group(1));
+            if ((m = TAG.matcher(l.trim())).find()) {
+                tag = m.group(1);
+                if (m.group(2) != null) { next = m.group(2); nextScore = Integer.parseInt(m.group(3)); }
+            }
         }
         if (items < 0 && arts < 0) return;
-        Progress p = new Progress(items, itemsTotal, arts, artsTotal, pct, hermit);
+        Progress p = new Progress(items, itemsTotal, arts, artsTotal, pct, hermit, tag, next, nextScore);
         get();
         if (p.equals(progress)) return;
         progress = p;
