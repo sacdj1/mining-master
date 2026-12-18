@@ -20,7 +20,6 @@ import meteordevelopment.meteorclient.settings.StringSetting;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.meteorclient.utils.misc.Keybind;
 import meteordevelopment.meteorclient.utils.misc.input.KeyAction;
-import meteordevelopment.meteorclient.utils.player.Rotations;
 import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.fabricmc.loader.api.FabricLoader;
@@ -848,8 +847,14 @@ public class HornPlayer extends Module {
     // ---- playing ----
 
     @EventHandler
-    private void onTick(TickEvent.Post e) {
-        if (!playing || mc.player == null) return;
+    private void onTick(TickEvent.Post e) { playStep(); }
+
+    /** Every frame too, so notes land on time instead of on the next 50 ms tick. */
+    @EventHandler
+    private void onFrame(meteordevelopment.meteorclient.events.render.Render2DEvent e) { playStep(); }
+
+    private void playStep() {
+        if (!playing || mc.player == null || mc.getConnection() == null) return;
         if (!ServerInfo.onPlot()) { stop("Stopped: left the plot."); return; }
         long now = System.currentTimeMillis();
         if (now < startedAt) return; // the count-in, or the pause before a loop starts again
@@ -888,14 +893,11 @@ public class HornPlayer extends Module {
             }
             yaw = free;
         }
-        float y = yaw;
         if (moveCamera.get()) {
-            mc.player.setYRot(y);
+            mc.player.setYRot(yaw);
             mc.player.setXRot(angle);
-            punch(angle);
-        } else {
-            Rotations.rotate(y, angle, 100, () -> punch(angle));
         }
+        punch(yaw, angle);
     }
 
     /** The yaw nearest to this one where looking at this pitch hits nobody in reach, or null if every way does. */
@@ -922,27 +924,37 @@ public class HornPlayer extends Module {
         return true;
     }
 
-    private void punch(float angle) {
-        if (mc.player == null) return;
+    /**
+     * Tell the server where you look, punch, and tell it your real look again: three packets in a row, so the punch
+     * is always at this angle (the server reads them in order) and nothing else waits on a tick.
+     */
+    private void punch(float yaw, float angle) {
+        if (mc.player == null || mc.getConnection() == null) return;
+        var con = mc.getConnection();
+        boolean ground = mc.player.onGround(), wall = mc.player.horizontalCollision;
+        int prev = -1, slot = -1;
+        if (!holding()) {
+            // find-in-hotbar: the instrument in hand for just this punch, then straight back to your item
+            if (!background.get() || mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) return;
+            slot = hornSlot();
+            if (slot < 0) return;
+            prev = mc.player.getInventory().getSelectedSlot();
+        }
         ourClick = true;
         ourAngle = angle;
-        if (holding()) {
-            // what a left click on air does in 26.3: the swing, then the punch packet
+        con.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(yaw, angle, ground, wall));
+        if (slot >= 0) {
+            mc.player.getInventory().setSelectedSlot(slot);
+            con.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(slot));
+        } else {
             mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
-            mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
-        } else if (background.get() && !(mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>)) {
-            // background: the instrument in hand for just this punch, then straight back to your item
-            int slot = hornSlot();
-            if (slot >= 0) {
-                var inv = mc.player.getInventory();
-                int prev = inv.getSelectedSlot();
-                inv.setSelectedSlot(slot);
-                mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(slot));
-                mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
-                inv.setSelectedSlot(prev);
-                mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
-            }
         }
+        con.send(ServerboundPunchPacket.INSTANCE);
+        if (slot >= 0) {
+            mc.player.getInventory().setSelectedSlot(prev);
+            con.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
+        }
+        con.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(mc.player.getYRot(), mc.player.getXRot(), ground, wall));
         ourClick = false;
     }
 
