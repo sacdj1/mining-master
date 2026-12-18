@@ -79,6 +79,12 @@ public class HornPlayer extends Module {
         .sliderRange(50, 1000)
         .build());
 
+    private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
+        .name("no-interact")
+        .description("The instrument only plays when you punch air. If a block or someone is in reach where a note points, turn sideways to where there's only air (the note's up/down angle stays).")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Boolean> moveCamera = sgGeneral.add(new BoolSetting.Builder()
         .name("move-camera")
         .description("Turn your camera to each note's angle. Off: only the server sees the angle, your view stays put.")
@@ -447,12 +453,50 @@ public class HornPlayer extends Module {
     /** Look at this pitch angle (server side, or the camera too) and left click the air. */
     private void click(float angle) {
         lastClick = System.currentTimeMillis();
+        float yaw = mc.player.getYRot();
+        if (noInteract.get()) {
+            Float free = airYaw(yaw, angle);
+            if (free == null) {
+                Notices.warn(this, "No air to punch at %.0f° (blocks or players all around in reach): note left out.", angle);
+                return;
+            }
+            yaw = free;
+        }
+        float y = yaw;
         if (moveCamera.get()) {
+            mc.player.setYRot(y);
             mc.player.setXRot(angle);
             punch(angle);
         } else {
-            Rotations.rotate(mc.player.getYRot(), angle, 100, () -> punch(angle));
+            Rotations.rotate(y, angle, 100, () -> punch(angle));
         }
+    }
+
+    /** The yaw nearest to this one where looking at this pitch hits nothing in reach, or null if every way does. */
+    private Float airYaw(float yaw, float pitch) {
+        if (air(yaw, pitch)) return yaw;
+        for (int d = 10; d <= 180; d += 10) {
+            if (air(yaw + d, pitch)) return yaw + d;
+            if (air(yaw - d, pitch)) return yaw - d;
+        }
+        return null;
+    }
+
+    /** Nothing (block or entity) along this look within reach, with a margin. */
+    private boolean air(float yaw, float pitch) {
+        var eye = mc.player.getEyePosition();
+        double reach = Math.max(mc.player.blockInteractionRange(), mc.player.entityInteractionRange()) + 1;
+        double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
+        var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
+        var end = eye.add(dir.scale(reach));
+        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, end,
+            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) return false;
+        var box = mc.player.getBoundingBox().expandTowards(dir.scale(reach)).inflate(1);
+        for (var en : mc.level.getEntities(mc.player, box, x -> !x.isSpectator() && x.isPickable())) {
+            if (en.getBoundingBox().inflate(en.getPickRadius() + 0.3).clip(eye, end).isPresent()) return false;
+        }
+        return true;
     }
 
     private void punch(float angle) {
