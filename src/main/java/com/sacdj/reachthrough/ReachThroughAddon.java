@@ -34,6 +34,7 @@ public class ReachThroughAddon extends MeteorAddon {
         Modules.get().add(new com.sacdj.reachthrough.modules.FreeMouse());
         Modules.get().add(new com.sacdj.reachthrough.modules.HoverShot());
         Modules.get().add(new com.sacdj.reachthrough.modules.HornPlayer());
+        Modules.get().add(new com.sacdj.reachthrough.modules.HornCalibrator());
         Modules.get().add(new com.sacdj.reachthrough.modules.BlockHighlight());
         Modules.get().add(new com.sacdj.reachthrough.modules.FancySelect());
         Modules.get().add(new com.sacdj.reachthrough.modules.DiscordRpc());

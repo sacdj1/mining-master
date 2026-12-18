@@ -98,7 +98,13 @@ public class HornPlayer extends Module {
 
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
         .name("no-interact")
-        .description("Never punch a player or other mob: if someone is in reach where a note points, turn sideways until nobody is (the up/down angle stays). Blocks don't matter.")
+        .description("The instrument only plays when the punch hits nothing: no block and nobody in reach. If something is in reach where a note points, turn sideways to clear air (same up/down angle); if there's none, play it an octave higher.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> autoTranspose = sgSong.add(new BoolSetting.Builder()
+        .name("auto-transpose")
+        .description("Low notes mean looking down, and the floor in reach keeps them silent. Before a song (alone, not with a band), move it up just enough that its lowest note can be played where you stand.")
         .defaultValue(true)
         .build());
 
@@ -184,6 +190,15 @@ public class HornPlayer extends Module {
         .name("learn-from-clicks")
         .description("Every click with the instrument checks which pitch came back, to keep the angle to pitch line exact.")
         .defaultValue(true)
+        .build());
+
+    private final Setting<Double> airMargin = sgLearn.add(new DoubleSetting.Builder()
+        .name("air-reach-margin")
+        .description("Blocks closer than your block reach plus this keep a note silent. Measured by the Horn Calibrator (Mining Master Dev).")
+        .defaultValue(0.3)
+        .range(-2, 3)
+        .sliderRange(-1, 1.5)
+        .decimalPlaces(2)
         .build());
 
     private final Setting<Boolean> chatHeard = sgLearn.add(new BoolSetting.Builder()
@@ -518,6 +533,7 @@ public class HornPlayer extends Module {
         if (from == null && !available()) { Notices.warn(this, "%s", needInstrument()); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
+        if (from == null && band.get().isEmpty() && autoTranspose.get() && noInteract.get()) fitToFloor();
         index = 0;
         shift = 0;
         clicks.clear();
@@ -542,6 +558,23 @@ public class HornPlayer extends Module {
 
     /** The speed this song plays at: the band leader's, or slowed to fit the cooldown; null = the speed setting. */
     private Double bandSpeed;
+
+    /** auto-transpose: move the whole song up so its lowest note has clear air (whole half steps, so it stays in tune). */
+    private void fitToFloor() {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (Note n : song) { lo = Math.min(lo, n.note()); hi = Math.max(hi, n.note()); }
+        double free = lowestFreeNote();
+        if (lo >= free - 0.001) return;
+        int up = (int) Math.ceil(free - lo - 0.001);
+        if (hi + up > 24.001) {
+            Notices.info(this, "Notes below %s are blocked by the floor here (and the song is too wide to move up): those play an octave higher. A ledge or high spot gets them.", noteName(Math.ceil(free)));
+            return;
+        }
+        List<Note> moved = new ArrayList<>(song.size());
+        for (Note n : song) moved.add(new Note(n.at(), n.note() + up));
+        song = moved;
+        Notices.info(this, "Moved the song up %d half step%s: below %s the floor is in reach and the horn stays silent.", up, up == 1 ? "" : "s", noteName(Math.ceil(free)));
+    }
 
     /** slow-to-fit: the speed at which the closest two notes are still a cooldown apart (null = no need). */
     private Double fitSpeed() {
@@ -1012,23 +1045,36 @@ public class HornPlayer extends Module {
         if (late.get() == Late.Wait) shift += songTime - n.at();
         float a = angleFor(pitchOf(n.note()));
         hlog("NOTE %d/%d %s (%.2f) due %d late %d ms -> angle %.2f", index, song.size(), noteName(n.note()), n.note(), n.at(), songTime - n.at(), a);
-        if (!Float.isNaN(a)) click(a);
+        if (!Float.isNaN(a)) click(a, n.note());
         else hlog("  SKIP: no angle plays that pitch");
         if (showPlaying.get()) Notices.overlay(this, String.format(Locale.ROOT, "♪ %s  %s  %d/%d", songName, noteName(n.note()), index, song.size()));
     }
 
     /** Look at this pitch angle (server side, or the camera too) and left click the air. */
-    private void click(float angle) {
+    private void click(float angle) { click(angle, Double.NaN); }
+
+    /** note: the note being played (NaN = not from a song), for the octave-up fallback. */
+    private void click(float angle, double note) {
         lastClick = System.currentTimeMillis();
         float yaw = mc.player.getYRot();
         if (noInteract.get()) {
             Float free = airYaw(yaw, angle);
+            if (free == null && !Double.isNaN(note) && note + 12 <= 24.001) {
+                // nowhere clear at this angle (the floor, looking down): the same note an octave up
+                float up = angleFor(pitchOf(note + 12));
+                Float f2 = Float.isNaN(up) ? null : airYaw(yaw, up);
+                if (f2 != null) {
+                    hlog("  octave up: %s is blocked all around, playing %s", noteName(note), noteName(note + 12));
+                    angle = up;
+                    free = f2;
+                }
+            }
             if (free == null) {
-                Notices.warn(this, "Someone is in reach all around you: note left out.");
-                hlog("  SKIP: someone in reach all around");
+                Notices.warn(this, "No clear air to punch at %.0f° (a block or someone in reach all around): note left out.", angle);
+                hlog("  SKIP: blocked all around");
                 return;
             }
-            if (free != yaw) hlog("  turned %.0f° for someone in reach", free - yaw);
+            if (free != yaw) hlog("  turned %.0f° to clear air", free - yaw);
             yaw = free;
         }
         if (moveCamera.get()) {
@@ -1038,7 +1084,17 @@ public class HornPlayer extends Module {
         punch(yaw, angle);
     }
 
-    /** The yaw nearest to this one where looking at this pitch hits nobody in reach, or null if every way does. */
+    /** The lowest note (0-24) that has clear air in some direction from where you stand now. */
+    private double lowestFreeNote() {
+        float yaw = mc.player.getYRot();
+        for (double n = 0; n <= 24; n += 0.25) {
+            float a = angleFor(pitchOf(n));
+            if (!Float.isNaN(a) && airYaw(yaw, a) != null) return n;
+        }
+        return 24;
+    }
+
+    /** The yaw nearest to this one where looking at this pitch hits nothing in reach, or null if every way does. */
     private Float airYaw(float yaw, float pitch) {
         if (air(yaw, pitch)) return yaw;
         for (int d = 10; d <= 180; d += 10) {
@@ -1048,12 +1104,16 @@ public class HornPlayer extends Module {
         return null;
     }
 
-    /** Nobody (player, mob or other entity you could hit) along this look within reach, with a small margin. */
+    /** Nothing along this look within reach: no block, nobody (player, mob or other entity you could hit). */
     private boolean air(float yaw, float pitch) {
         var eye = mc.player.getEyePosition();
-        double reach = mc.player.entityInteractionRange() + 0.5;
         double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
         var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
+        // blocks: the server's own check, your block reach, with a little room
+        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(mc.player.blockInteractionRange() + airMargin.get())),
+            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) return false;
+        double reach = mc.player.entityInteractionRange() + 0.5;
         var end = eye.add(dir.scale(reach));
         var box = mc.player.getBoundingBox().expandTowards(dir.scale(reach)).inflate(1);
         for (var en : mc.level.getEntities(mc.player, box, x -> !x.isSpectator() && x.isPickable())) {
@@ -1136,6 +1196,154 @@ public class HornPlayer extends Module {
             mc.player.onGround(), mc.player.horizontalCollision));
     }
 
+    // ---- calibration (the Horn Calibrator dev module) ----
+
+    /** One test click: when (ms from the start), the angle, what it tests; at = when it was really sent (0 = not yet). */
+    private static final class Step {
+        final long when; final float angle; final String what; final int gap;
+        long at;
+        Step(long when, float angle, String what, int gap) { this.when = when; this.angle = angle; this.what = what; this.gap = gap; }
+    }
+
+    private List<Step> calib;
+    private long calibStart;
+    private Runnable calibDone;
+    private final java.util.Set<Long> calibHeard = new java.util.HashSet<>();
+    private final List<Long> calibDelays = new ArrayList<>();
+    private static final int[] GAPS = {800, 600, 500, 450, 400, 350, 325, 300, 275, 250, 225, 200, 150, 100};
+    private static final Path CALIB = DIR.resolve("horn-calibration.txt");
+
+    public boolean calibrating() { return calib != null; }
+
+    /** Start the test (the instrument in your hotbar or hand, on flat ground, clear air ahead). */
+    public boolean startCalibration(Runnable done) {
+        if (mc.player == null || !available()) { Notices.warn(this, "%s", needInstrument()); return false; }
+        if (playing) stop("Stopped for the calibration.");
+        load();
+        calib = new ArrayList<>();
+        calibHeard.clear();
+        calibDelays.clear();
+        calibDone = done;
+        long t = 500;
+        // 1: cooldown - two notes this far apart, then a long rest; level (F#4) then a little up (G#4) so they differ
+        for (int g : GAPS) {
+            calib.add(new Step(t, 0f, "first", g));
+            calib.add(new Step(t + g, -10f, "second", g));
+            t += g + 1100;
+        }
+        // 2: the floor - looking further down each time, without turning
+        for (int a = 10; a <= 44; a += 2) { calib.add(new Step(t, a, "down", 0)); t += 1100; }
+        calibStart = System.currentTimeMillis();
+        Notices.info(this, "Calibrating: about %d s. Stand still on flat ground, don't move the mouse.", (t + 1500) / 1000);
+        return true;
+    }
+
+    public void stopCalibration() {
+        if (calib == null) return;
+        calib = null;
+        if (restoreTicks > 0) { restoreTicks = 0; restoreLook(); }
+        Notices.info(this, "Calibration stopped.");
+    }
+
+    private void calibStep(long now) {
+        long t = now - calibStart;
+        for (Step st : calib) {
+            if (st.at != 0 || t < st.when) continue;
+            float yaw = mc.player.getYRot();
+            if (st.what.equals("down")) {
+                punch(yaw, st.angle); // straight, no turning: that's the test
+            } else {
+                Float free = airYaw(yaw, st.angle);
+                punch(free == null ? yaw : free, st.angle);
+            }
+            st.at = lastPunch;
+            return; // one a frame
+        }
+        Step last = calib.get(calib.size() - 1);
+        if (last.at != 0 && now - last.at > 1500) finishCalibration();
+    }
+
+    private void finishCalibration() {
+        List<Step> steps = calib;
+        calib = null;
+        if (restoreTicks > 0) { restoreTicks = 0; restoreLook(); }
+        StringBuilder rep = new StringBuilder("# Horn calibration " + java.time.LocalDateTime.now().withNano(0) + "\n");
+        // cooldown: the shortest gap at which the second note still played, with every longer gap playing too
+        int cd = -1;
+        rep.append("\nCooldown test (second note played?):\n");
+        for (int g : GAPS) {
+            Step second = null;
+            for (Step st : steps) if (st.gap == g && st.what.equals("second")) second = st;
+            boolean ok = second != null && second.at != 0 && calibHeard.contains(second.at);
+            rep.append(String.format(Locale.ROOT, "  %4d ms apart: %s%n", g, ok ? "played" : "silent"));
+            if (ok && (cd == -1 || cd == prevGap(g))) cd = g;
+        }
+        // delay
+        List<Long> d = new ArrayList<>(calibDelays);
+        java.util.Collections.sort(d);
+        long delay = d.isEmpty() ? -1 : d.get(d.size() / 2);
+        rep.append(String.format(Locale.ROOT, "%nSound comes back after: %s%n", delay < 0 ? "never heard" : delay + " ms (median of " + d.size() + ")"));
+        // floor: distance to the block hit at each angle, played or not
+        double silentMax = -1, playedMin = Double.MAX_VALUE;
+        rep.append("\nFloor test (angle down, distance to the block it points at, played?):\n");
+        for (Step st : steps) {
+            if (!st.what.equals("down")) continue;
+            double dist = blockDistance(st.angle);
+            boolean ok = st.at != 0 && calibHeard.contains(st.at);
+            rep.append(String.format(Locale.ROOT, "  %2.0f°: %s  %s%n", st.angle, dist < 0 ? "no block" : String.format(Locale.ROOT, "%.2f blocks", dist), ok ? "played" : "silent"));
+            if (dist < 0) continue;
+            if (ok) playedMin = Math.min(playedMin, dist);
+            else silentMax = Math.max(silentMax, dist);
+        }
+        double reach = mc.player.blockInteractionRange();
+        String reachLine;
+        if (silentMax >= 0 && playedMin < Double.MAX_VALUE && silentMax < playedMin) {
+            double r = (silentMax + playedMin) / 2;
+            airMargin.set(Math.round((r - reach + 0.15) * 100) / 100.0); // a little room past the middle
+            reachLine = String.format(Locale.ROOT, "Blocks keep it silent up to %.2f-%.2f blocks away (your reach %.1f): air-reach-margin set to %.2f", silentMax, playedMin, reach, airMargin.get());
+        } else {
+            reachLine = "Floor test unclear (move to flat open ground and run it again); air-reach-margin left at " + airMargin.get();
+        }
+        rep.append("\n").append(reachLine).append("\n");
+        String cdLine;
+        if (cd > 0) {
+            cooldown.set(cd + 25);
+            learnedCooldown = 0;
+            cdLine = "Cooldown: notes " + cd + " ms apart still play: click-cooldown-ms set to " + (cd + 25);
+        } else {
+            cdLine = "Cooldown test unclear (no note played twice): click-cooldown-ms left at " + cooldown.get();
+        }
+        rep.append(cdLine).append("\n");
+        try {
+            Files.createDirectories(DIR);
+            Files.writeString(CALIB, rep.toString(), StandardCharsets.UTF_8);
+        } catch (IOException ignored) {}
+        info("%s", cdLine);
+        info("%s", reachLine);
+        info("Sound delay: %s. Full report: mining-master/horn-calibration.txt", delay < 0 ? "never heard" : delay + " ms");
+        if (calibDone != null) calibDone.run();
+    }
+
+    private static int prevGap(int g) {
+        for (int i = 1; i < GAPS.length; i++) if (GAPS[i] == g) return GAPS[i - 1];
+        return -1;
+    }
+
+    /** How far the block straight ahead at this pitch is (your yaw), -1 = none within 8 blocks. */
+    private double blockDistance(float pitch) {
+        var eye = mc.player.getEyePosition();
+        double p = Math.toRadians(pitch), yw = Math.toRadians(mc.player.getYRot());
+        var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
+        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(8)),
+            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS ? -1 : hit.getLocation().distanceTo(eye);
+    }
+
+    @EventHandler
+    private void onFrameCalib(meteordevelopment.meteorclient.events.render.Render2DEvent e) {
+        if (calib != null && mc.player != null && mc.getConnection() != null) calibStep(System.currentTimeMillis());
+    }
+
     @EventHandler
     private void onTickClicks(TickEvent.Pre e) {
         if (restoreTicks > 0 && --restoreTicks == 0) restoreLook();
@@ -1185,6 +1393,7 @@ public class HornPlayer extends Module {
         }
         double expect = intercept - c.angle() * slope;
         double cents = expect > 0 ? 1200 * Math.log(pitch / expect) / Math.log(2) : Double.NaN;
+        if (c.ours() && calib != null) { calibHeard.add(c.at()); calibDelays.add(now - c.at()); }
         if (c.ours() && playing) hlog("  HEARD %s for %.2f° (%+.0f cents) %d ms after sending", noteName(12 + 12 * Math.log(pitch) / Math.log(2)), c.angle(), cents, now - c.at());
         if (chatHeard.get()) info("%.1f° → %s (pitch %.3f, %+.0f cents from the line)", c.angle(), noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch, cents);
         if (!learn.get()) return;
