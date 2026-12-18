@@ -55,7 +55,7 @@ import java.util.stream.Stream;
  * (Note Block Studio; one note at a time, the highest of each chord by default).
  * Notes: 0-24 (12 = pitch 1.0 = F#4) or names like F#4, Bb3, C5; - is a rest.
  */
-@Works(Works.Where.MiningMasters)
+@Works(Works.Where.DiamondFire)
 public class HornPlayer extends Module {
     public enum Late { Skip, Wait }
     public enum Chord { Highest, Lowest, FirstLayer }
@@ -76,6 +76,12 @@ public class HornPlayer extends Module {
         .defaultValue(300)
         .range(50, 5000)
         .sliderRange(50, 1000)
+        .build());
+
+    private final Setting<Boolean> noCooldown = sgGeneral.add(new BoolSetting.Builder()
+        .name("no-cooldown")
+        .description("Don't wait between notes: every note goes out when the song says. The server still has the instrument's own cooldown, so notes that come too soon stay silent.")
+        .defaultValue(false)
         .build());
 
     private final Setting<Boolean> autoCooldown = sgGeneral.add(new BoolSetting.Builder()
@@ -232,6 +238,7 @@ public class HornPlayer extends Module {
     private long learnedCooldown;
 
     private long cooldownMs() {
+        if (noCooldown.get()) return 0;
         if (!autoCooldown.get()) return cooldown.get();
         return Math.max(cooldown.get(), Math.max(learnedCooldown, measuredCooldown > 0 ? measuredCooldown + 25 : 0));
     }
@@ -261,7 +268,7 @@ public class HornPlayer extends Module {
     private long startedAt, shift;
 
     public HornPlayer() {
-        super(ReachThroughAddon.CATEGORY, "horn-player", "Plays songs on the Goat Horn (and other instruments): each note at its exact look angle. Notes, .txt or Note Block Studio .nbs files.", "instrument", "goat-horn", "noteblock");
+        super(ReachThroughAddon.CATEGORY, "horn-player", "Plays songs on DiamondFire instruments like the Goat Horn: each note at its exact look angle. Notes, .txt or Note Block Studio .nbs files.", "instrument", "goat-horn", "noteblock");
     }
 
     @Override
@@ -304,6 +311,9 @@ public class HornPlayer extends Module {
         open.action = HornPlayer::openSongsFolder;
         top.add(theme.button("Refresh")).widget().action = this::refreshPanel;
         if (playing) top.add(theme.button("Stop")).widget().action = () -> { togglePlay(); refreshPanel(); };
+        var cd = top.add(theme.button(noCooldown.get() ? "Cooldown: off" : "Cooldown: on")).widget();
+        cd.tooltip = "On: wait for the instrument's cooldown between notes. Off: send every note on time (the server still keeps notes that come too soon silent).";
+        cd.action = () -> { noCooldown.set(!noCooldown.get()); refreshPanel(); };
 
         List<String> files = songFiles();
         if (files.isEmpty()) {
@@ -465,7 +475,7 @@ public class HornPlayer extends Module {
      * else the band player who started it, at that time and speed.
      */
     private void start(String from, long at, double bandSpeed) {
-        if (!ServerInfo.onPlot()) { Notices.warn(this, "Only on the Mining Masters plot."); return; }
+        if (!ServerInfo.onDiamondFire()) { Notices.warn(this, "Only on DiamondFire."); return; }
         if (from == null && !available()) { Notices.warn(this, "%s", needInstrument()); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
@@ -855,7 +865,7 @@ public class HornPlayer extends Module {
 
     private void playStep() {
         if (!playing || mc.player == null || mc.getConnection() == null) return;
-        if (!ServerInfo.onPlot()) { stop("Stopped: left the plot."); return; }
+        if (!ServerInfo.onDiamondFire()) { stop("Stopped: left DiamondFire."); return; }
         long now = System.currentTimeMillis();
         if (now < startedAt) return; // the count-in, or the pause before a loop starts again
         if (!available()) { stop(background.get() ? "Stopped: no instrument in your hotbar." : "Stopped: no instrument in your main hand."); return; }
@@ -871,7 +881,7 @@ public class HornPlayer extends Module {
             return;
         }
         if (songTime < song.get(index).at()) return;
-        if (now - lastClick < cooldownMs() || onCooldown(hornStack())) return; // the overlay on the instrument: not ready yet
+        if (now - lastClick < cooldownMs() || !noCooldown.get() && onCooldown(hornStack())) return; // the overlay on the instrument: not ready yet
         // Skip: of the notes already due, play the newest. Wait: play the next one and let the rest wait as long.
         if (late.get() == Late.Skip) while (index + 1 < song.size() && song.get(index + 1).at() <= songTime) index++;
         Note n = song.get(index++);
@@ -973,7 +983,7 @@ public class HornPlayer extends Module {
 
     /** Clicks that never got a sound: if one of ours came quickly after the last, the cooldown is longer than we wait. */
     private void missed(Click c) {
-        if (!c.ours() || !playing || !autoCooldown.get() || c.gap() == Long.MAX_VALUE) return;
+        if (!c.ours() || !playing || !autoCooldown.get() || noCooldown.get() || c.gap() == Long.MAX_VALUE) return;
         if (c.gap() >= cooldownMs() + 150) return; // not about speed (someone in the way, lag...)
         long need = Math.min(2000, c.gap() + 50);
         if (need <= learnedCooldown) return;
