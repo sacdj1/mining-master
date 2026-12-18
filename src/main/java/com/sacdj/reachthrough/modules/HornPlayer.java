@@ -72,10 +72,32 @@ public class HornPlayer extends Module {
 
     private final Setting<Integer> cooldown = sgGeneral.add(new IntSetting.Builder()
         .name("click-cooldown-ms")
-        .description("Least time between two notes. Faster than the instrument's own cooldown and notes go silent (the Goat Horn's is about 225 ms, measured).")
+        .description("Least time between two notes (safety-margin-ms is added on top). Faster than the instrument's own cooldown and notes go silent: the Goat Horn plays at 250 ms, not at 225 (measured). The Horn Calibrator finds it to 5 ms.")
         .defaultValue(250)
         .range(50, 5000)
         .sliderRange(50, 1000)
+        .build());
+
+    private final Setting<Integer> margin = sgGeneral.add(new IntSetting.Builder()
+        .name("safety-margin-ms")
+        .description("Added to the cooldown for lag (once, everywhere: waiting between notes and slow-to-fit). Lower = faster songs, higher = fewer silent notes on a laggy connection.")
+        .defaultValue(10)
+        .range(0, 200)
+        .sliderRange(0, 60)
+        .build());
+
+    private final Setting<Integer> lookBack = sgGeneral.add(new IntSetting.Builder()
+        .name("look-back-ticks")
+        .description("Ticks after a note before your real look is sent back to the server (it reads the note's angle a moment after the click). Too low and notes play at your look instead; the Horn Calibrator tests this.")
+        .defaultValue(2)
+        .range(0, 5)
+        .sliderRange(0, 5)
+        .build());
+
+    private final Setting<Boolean> pauseInMenus = sgGeneral.add(new BoolSetting.Builder()
+        .name("pause-in-menus")
+        .description("With a menu open and the instrument not in your hand, the song waits until you close it (find-in-hotbar can't swap items in a menu). Off: those notes are left out.")
+        .defaultValue(true)
         .build());
 
     private final Setting<Boolean> noCooldown = sgGeneral.add(new BoolSetting.Builder()
@@ -266,8 +288,8 @@ public class HornPlayer extends Module {
 
     private long cooldownMs() {
         if (noCooldown.get()) return 0;
-        if (!autoCooldown.get()) return cooldown.get();
-        return Math.max(cooldown.get(), Math.max(learnedCooldown, measuredCooldown > 0 ? measuredCooldown + 25 : 0));
+        if (!autoCooldown.get()) return cooldown.get() + margin.get();
+        return Math.max(cooldown.get(), Math.max(learnedCooldown, measuredCooldown)) + margin.get();
     }
 
     /** How long the server's own cooldown on the instrument lasted last time (the overlay on it), 0 = not seen. */
@@ -539,7 +561,7 @@ public class HornPlayer extends Module {
         if (from == null && !available()) { Notices.warn(this, "%s", needInstrument()); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
-        if (from == null && band.get().isEmpty() && autoTranspose.get() && lowestAngle.get() < maxAngle() - 0.5) fitToFloor();
+        if (from == null && band.get().isEmpty() && autoTranspose.get() && lowestAngle.get() < 44.5) fitToFloor();
         index = 0;
         shift = 0;
         clicks.clear();
@@ -559,6 +581,7 @@ public class HornPlayer extends Module {
             Notices.info(this, "Playing %s (%d notes).", songName, song.size());
         }
         playing = true;
+        pausedAt = 0;
         hlogStart();
     }
 
@@ -587,7 +610,7 @@ public class HornPlayer extends Module {
         if (!slowToFit.get() || noCooldown.get() || song.size() < 2) return null;
         long gap = Long.MAX_VALUE;
         for (int i = 1; i < song.size(); i++) gap = Math.min(gap, song.get(i).at() - song.get(i - 1).at());
-        double need = cooldownMs() + 20; // a little room for lag
+        double need = cooldownMs(); // safety-margin-ms included
         double fit = gap / need;
         if (gap <= 0 || fit >= speed.get()) return null;
         Notices.info(this, "Slowed to %.0f%% so every note fits the cooldown (closest notes %d ms apart).", fit * 100, gap);
@@ -1058,12 +1081,22 @@ public class HornPlayer extends Module {
     @EventHandler
     private void onFrame(meteordevelopment.meteorclient.events.render.Render2DEvent e) { playStep(); }
 
+    /** pause-in-menus: when the song was paused (0 = not paused). */
+    private long pausedAt;
+
+    private boolean menuOpen() { return mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>; }
+
     private void playStep() {
         if (!playing || mc.player == null || mc.getConnection() == null) return;
         if (!ServerInfo.onDiamondFire()) { stop("Stopped: left DiamondFire."); return; }
         long now = System.currentTimeMillis();
         if (now < startedAt) return; // the count-in, or the pause before a loop starts again
         if (!available()) { stop(background.get() ? "Stopped: no instrument in your hotbar." : "Stopped: no instrument in your main hand."); return; }
+        if (pauseInMenus.get() && !holding() && menuOpen()) {
+            if (pausedAt == 0) { pausedAt = now; hlog("  PAUSE: menu open"); }
+            return;
+        }
+        if (pausedAt != 0) { startedAt += now - pausedAt; hlog("  RESUME after %d ms", now - pausedAt); pausedAt = 0; }
         long songTime = (long) ((now - startedAt) * speed()) - shift;
         if (index >= song.size()) {
             if (loop.get()) {
@@ -1096,7 +1129,8 @@ public class HornPlayer extends Module {
         lastClick = System.currentTimeMillis();
         float yaw = mc.player.getYRot();
         // below lowest-angle notes don't play: the same note an octave up
-        if (angle > lowestAngle.get() + 0.01 && !Double.isNaN(note) && note + 12 <= 24.001) {
+        // (lowest-angle 45 = no limit: the bottom note sits a hair past 45° on the learned line and plays fine)
+        if (lowestAngle.get() < 44.5 && angle > lowestAngle.get() + 0.25 && !Double.isNaN(note) && note + 12 <= 24.001) {
             float up = angleFor(pitchOf(note + 12));
             if (!Float.isNaN(up)) {
                 hlog("  octave up: %s is below lowest-angle, playing %s", noteName(note), noteName(note + 12));
@@ -1161,7 +1195,7 @@ public class HornPlayer extends Module {
         int prev = -1, slot = -1;
         if (!holding()) {
             // find-in-hotbar: the instrument in hand for just this punch, then straight back to your item
-            if (!background.get() || mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) { hlog("  SKIP: menu open / not holding it"); return; }
+            if (!background.get() || menuOpen()) { hlog("  SKIP: menu open / not holding it"); return; }
             slot = hornSlot();
             if (slot < 0) { hlog("  SKIP: no instrument in the hotbar"); return; }
             prev = mc.player.getInventory().getSelectedSlot();
@@ -1197,7 +1231,10 @@ public class HornPlayer extends Module {
             con.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
         }
         // your real look goes back 2 ticks later: DiamondFire reads the angle a moment after the punch, not at it
-        restoreTicks = moveCamera.get() ? 0 : 2;
+        int back = calibLookBack >= 0 ? calibLookBack : lookBack.get();
+        if (moveCamera.get()) restoreTicks = 0;
+        else if (back == 0) { restoreTicks = 0; restoreLook(); }
+        else restoreTicks = back;
         ourClick = false;
     }
 
@@ -1245,51 +1282,82 @@ public class HornPlayer extends Module {
     /** One test click: when (ms from the start), the angle, what it tests; at = when it was really sent (0 = not yet). */
     private static final class Step {
         final long when; final float angle; final String what; final int gap;
+        int lookBack = -1; // the look-back test: ticks before the real look goes back (-1 = the setting)
         long at;
         Step(long when, float angle, String what, int gap) { this.when = when; this.angle = angle; this.what = what; this.gap = gap; }
     }
 
+    /** What the Horn Calibrator tests and whether it sets what it finds. */
+    public record CalibOptions(boolean cooldown, int repeats, int fineStep, boolean down, boolean everyNote, boolean lookBack, boolean margin, boolean apply) {
+        public static CalibOptions defaults() { return new CalibOptions(true, 3, 5, true, false, true, true, true); }
+    }
+
     private List<Step> calib;
+    private CalibOptions calibOpt;
     private long calibStart;
     private Runnable calibDone;
+    /** The look-back the step being sent uses (-1 = the look-back-ticks setting). */
+    private int calibLookBack = -1;
     private final java.util.Set<Long> calibHeard = new java.util.HashSet<>();
     private final List<Long> calibDelays = new ArrayList<>();
     private final java.util.Map<Long, Double> calibCents = new java.util.HashMap<>(), calibPitch = new java.util.HashMap<>();
-    private static final int[] GAPS = {800, 600, 500, 450, 400, 350, 325, 300, 275, 250, 225, 200, 150, 100};
+    /** Rough check first, then the fine gaps around where the Goat Horn's cooldown is. */
+    private static final int[] COARSE = {600, 400, 325};
+    private static final int FINE_TOP = 270, FINE_BOTTOM = 210;
+    /** Rest after each pair: longer than any cooldown, so the first note of the next pair always plays. */
+    private static final int REST = 700;
     private static final Path CALIB = DIR.resolve("horn-calibration.txt");
 
     public boolean calibrating() { return calib != null; }
 
     /** Start the test (the instrument in your hotbar or hand, on flat ground, clear air ahead). */
-    public boolean startCalibration(Runnable done) { return startCalibration(done, false); }
+    public boolean startCalibration(Runnable done) { return startCalibration(done, CalibOptions.defaults()); }
 
-    /** everyNote: also play each of the 25 notes once and check it. */
-    public boolean startCalibration(Runnable done, boolean everyNote) {
+    public boolean startCalibration(Runnable done, CalibOptions o) {
         if (mc.player == null || !available()) { Notices.warn(this, "%s", needInstrument()); return false; }
         if (playing) stop("Stopped for the calibration.");
         load();
         calib = new ArrayList<>();
+        calibOpt = o;
         calibHeard.clear();
         calibDelays.clear();
         calibCents.clear();
         calibPitch.clear();
         calibDone = done;
         long t = 500;
-        // 1: cooldown - two notes this far apart, then a long rest; level (F#4) then a little up (G#4) so they differ
-        for (int g : GAPS) {
-            calib.add(new Step(t, 0f, "first", g));
-            calib.add(new Step(t + g, -10f, "second", g));
-            t += g + 1100;
+        // 1: cooldown - two notes this far apart, then a rest; level (F#4) then a little up so they differ.
+        // The fine gaps are tried several times, in separate rounds, so one lag spike doesn't decide it.
+        if (o.cooldown()) {
+            for (int g : COARSE) { calib.add(new Step(t, 0f, "first", g)); calib.add(new Step(t + g, -10f, "second", g)); t += g + REST; }
+            for (int r = 0; r < Math.max(1, o.repeats()); r++) {
+                for (int g = FINE_TOP; g >= FINE_BOTTOM; g -= Math.max(1, o.fineStep())) {
+                    calib.add(new Step(t, 0f, "first", g));
+                    calib.add(new Step(t + g, -10f, "second", g));
+                    t += g + REST;
+                }
+            }
         }
         // 2: looking further down each time, without turning
-        for (int a = 10; a <= 44; a += 2) { calib.add(new Step(t, a, "down", 0)); t += 1100; }
-        // 3 (optional): every note, F#3 to F#5
-        if (everyNote) for (int n = 0; n <= 24; n++) {
+        if (o.down()) for (int a = 10; a <= 44; a += 2) { calib.add(new Step(t, a, "down", 0)); t += REST + 100; }
+        // 3: look-back - quick notes far apart in pitch, your real look sent back after 0, 1, 2, 3 ticks: too soon and
+        // the server reads your own look instead, so the note comes out at the wrong pitch
+        if (o.lookBack()) for (int b = 0; b <= 3; b++) {
+            for (int i = 0; i < 6; i++) {
+                Step st = new Step(t, i % 2 == 0 ? -25f : 20f, "back" + b, 0);
+                st.lookBack = b;
+                calib.add(st);
+                t += 330;
+            }
+            t += REST;
+        }
+        // 4 (optional): every note, F#3 to F#5
+        if (o.everyNote()) for (int n = 0; n <= 24; n++) {
             float a = angleFor(pitchOf(n));
             if (Float.isNaN(a)) continue;
             calib.add(new Step(t, a, "note" + n, 0));
-            t += 700;
+            t += REST;
         }
+        if (calib.isEmpty()) { calib = null; Notices.warn(this, "Nothing to calibrate: every test is off."); return false; }
         calibStart = System.currentTimeMillis();
         Notices.info(this, "Calibrating: about %d s. Stand still on flat ground, don't move the mouse.", (t + 1500) / 1000);
         return true;
@@ -1298,8 +1366,16 @@ public class HornPlayer extends Module {
     public void stopCalibration() {
         if (calib == null) return;
         calib = null;
+        calibLookBack = -1;
         if (restoreTicks > 0) { restoreTicks = 0; restoreLook(); }
         Notices.info(this, "Calibration stopped.");
+    }
+
+    /** How far through the calibration is (0-1), for the module's info. */
+    public double calibProgress() {
+        if (calib == null) return 0;
+        long sent = calib.stream().filter(s -> s.at != 0).count();
+        return (double) sent / calib.size();
     }
 
     private void calibStep(long now) {
@@ -1307,12 +1383,14 @@ public class HornPlayer extends Module {
         for (Step st : calib) {
             if (st.at != 0 || t < st.when) continue;
             float yaw = mc.player.getYRot();
+            calibLookBack = st.lookBack;
             if (st.what.equals("down")) {
                 punch(yaw, st.angle); // straight, no turning: that's the test
             } else {
                 Float free = airYaw(yaw, st.angle);
                 punch(free == null ? yaw : free, st.angle);
             }
+            calibLookBack = -1;
             st.at = lastPunch;
             return; // one a frame
         }
@@ -1320,48 +1398,125 @@ public class HornPlayer extends Module {
         if (last.at != 0 && now - last.at > 1500) finishCalibration();
     }
 
+    private boolean heard(Step st) { return st != null && st.at != 0 && calibHeard.contains(st.at); }
+
+    private boolean inTune(Step st) {
+        Double c = heard(st) ? calibCents.get(st.at) : null;
+        return c != null && Math.abs(c) <= 30;
+    }
+
     private void finishCalibration() {
         List<Step> steps = calib;
+        CalibOptions o = calibOpt;
         calib = null;
+        calibLookBack = -1;
         if (restoreTicks > 0) { restoreTicks = 0; restoreLook(); }
         StringBuilder rep = new StringBuilder("# Horn calibration " + java.time.LocalDateTime.now().withNano(0) + "\n");
-        // cooldown: the shortest gap at which the second note still played, with every longer gap playing too
-        int cd = -1;
-        rep.append("\nCooldown test (second note played?):\n");
-        for (int g : GAPS) {
-            Step second = null;
-            for (Step st : steps) if (st.gap == g && st.what.equals("second")) second = st;
-            boolean ok = second != null && second.at != 0 && calibHeard.contains(second.at);
-            rep.append(String.format(Locale.ROOT, "  %4d ms apart: %s%n", g, ok ? "played" : "silent"));
-            if (ok && (cd == -1 || cd == prevGap(g))) cd = g;
+        List<String> summary = new ArrayList<>();
+        if (!o.apply()) rep.append("(apply off: nothing was changed, these are only the results)\n");
+
+        // cooldown: per gap, of the pairs whose first note played, how many second notes played too
+        if (o.cooldown()) {
+            java.util.TreeMap<Integer, int[]> byGap = new java.util.TreeMap<>(java.util.Comparator.reverseOrder()); // gap -> {played, tries, lost first}
+            Step first = null;
+            for (Step st : steps) {
+                if (st.what.equals("first")) first = st;
+                else if (st.what.equals("second") && first != null) {
+                    int[] c = byGap.computeIfAbsent(st.gap, k -> new int[3]);
+                    if (!heard(first)) c[2]++; // the first note was lost (lag?): this pair says nothing
+                    else { c[1]++; if (heard(st)) c[0]++; }
+                    first = null;
+                }
+            }
+            int cd = -1, lastSilent = -1;
+            boolean broken = false;
+            rep.append("\nCooldown test (second note played / tries):\n");
+            for (var en : byGap.entrySet()) {
+                int[] c = en.getValue();
+                boolean all = c[1] > 0 && c[0] == c[1];
+                rep.append(String.format(Locale.ROOT, "  %4d ms apart: %d/%d%s%s%n", en.getKey(), c[0], c[1],
+                    c[2] > 0 ? " (" + c[2] + " lost: first note silent)" : "", all ? "" : c[0] == 0 ? "  silent" : "  <- sometimes"));
+                if (c[1] == 0) continue;
+                if (all && !broken) cd = en.getKey();
+                if (!all) { broken = true; if (lastSilent < 0) lastSilent = en.getKey(); }
+            }
+            String line;
+            if (cd > 0) {
+                if (o.apply()) { cooldown.set(cd); learnedCooldown = 0; }
+                line = String.format(Locale.ROOT, "Cooldown: notes %d ms apart always play%s: click-cooldown-ms %s %d (+ safety-margin-ms)",
+                    cd, lastSilent > 0 ? ", " + lastSilent + " not always" : "", o.apply() ? "set to" : "would be", cd);
+            } else {
+                line = "Cooldown test unclear (the second note never played every time): click-cooldown-ms left at " + cooldown.get();
+            }
+            rep.append(line).append("\n");
+            summary.add(line);
         }
-        // delay
+
+        // delay, and how much it jitters (for safety-margin-ms)
         List<Long> d = new ArrayList<>(calibDelays);
         java.util.Collections.sort(d);
         long delay = d.isEmpty() ? -1 : d.get(d.size() / 2);
         rep.append(String.format(Locale.ROOT, "%nSound comes back after: %s%n", delay < 0 ? "never heard" : delay + " ms (median of " + d.size() + ")"));
+        if (d.size() >= 8) {
+            long lo = d.get(d.size() / 10), hi = d.get(d.size() * 9 / 10);
+            long jitter = (hi - lo) / 2;
+            int m = (int) Math.max(5, Math.min(60, Math.round(jitter / 5.0) * 5));
+            String line = String.format(Locale.ROOT, "Lag jitter: %d-%d ms (10%%-90%%): safety-margin-ms %s %d", lo, hi, o.apply() && o.margin() ? "set to" : "suggested", m);
+            if (o.apply() && o.margin()) margin.set(m);
+            rep.append(line).append("\n");
+            if (o.margin()) summary.add(line);
+        }
+
         // down: the furthest down a note still played, with every angle above it playing too
-        double low = -1;
-        boolean gapSeen = false;
-        rep.append("\nLooking down (played?):\n");
-        for (Step st : steps) {
-            if (!st.what.equals("down")) continue;
-            boolean ok = st.at != 0 && calibHeard.contains(st.at);
-            rep.append(String.format(Locale.ROOT, "  %2.0f°: %s%n", st.angle, ok ? "played" : "silent"));
-            if (ok && !gapSeen) low = st.angle;
-            if (!ok) gapSeen = true;
+        if (o.down()) {
+            double low = -1;
+            boolean gapSeen = false;
+            rep.append("\nLooking down (played?):\n");
+            for (Step st : steps) {
+                if (!st.what.equals("down")) continue;
+                boolean ok = heard(st);
+                rep.append(String.format(Locale.ROOT, "  %2.0f°: %s%n", st.angle, ok ? "played" : "silent"));
+                if (ok && !gapSeen) low = st.angle;
+                if (!ok) gapSeen = true;
+            }
+            String line;
+            if (low >= 44) {
+                if (o.apply()) lowestAngle.set(45.0);
+                line = "Every angle down to 44° played: lowest-angle 45 (no limit)";
+            } else if (low >= 10) {
+                if (o.apply()) lowestAngle.set(low + 1);
+                line = String.format(Locale.ROOT, "Notes play down to %.0f°, not below: lowest-angle %s %.0f", low, o.apply() ? "set to" : "would be", low + 1);
+            } else {
+                line = "Looking-down test unclear (even 10° stayed silent); lowest-angle left at " + lowestAngle.get();
+            }
+            rep.append(line).append("\n");
+            summary.add(line);
         }
-        String reachLine;
-        if (low >= 44) {
-            lowestAngle.set(45.0);
-            reachLine = "Every angle down to 44° played: lowest-angle 45 (no limit)";
-        } else if (low >= 10) {
-            lowestAngle.set(low + 1);
-            reachLine = String.format(Locale.ROOT, "Notes play down to %.0f°, not below: lowest-angle set to %.0f", low, low + 1);
-        } else {
-            reachLine = "Looking-down test unclear (even 10° stayed silent); lowest-angle left at " + lowestAngle.get();
+
+        // look-back: the fewest ticks with every quick note in tune (and every longer wait too)
+        if (o.lookBack()) {
+            rep.append("\nLook-back (notes in tune / sent):\n");
+            int best = -1;
+            for (int b = 3; b >= 0; b--) {
+                int ok = 0, all = 0;
+                for (Step st : steps) if (st.what.equals("back" + b)) { all++; if (inTune(st)) ok++; }
+                rep.append(String.format(Locale.ROOT, "  %d tick%s: %d/%d%n", b, b == 1 ? "" : "s", ok, all));
+                if (all > 0 && ok == all && (best == -1 || best == b + 1)) best = b;
+            }
+            String line;
+            if (best >= 0) {
+                // one tick to spare when the server lags
+                int set = Math.min(5, best + 1);
+                if (o.apply()) lookBack.set(set);
+                line = String.format(Locale.ROOT, "Notes stay in tune with your look sent back after %d tick%s: look-back-ticks %s %d (one to spare)",
+                    best, best == 1 ? "" : "s", o.apply() ? "set to" : "would be", set);
+            } else {
+                line = "Look-back test unclear (notes off even waiting 3 ticks): look-back-ticks left at " + lookBack.get();
+            }
+            rep.append(line).append("\n");
+            summary.add(line);
         }
-        rep.append("\n").append(reachLine).append("\n");
+
         // every note
         int notesOk = 0, notesAll = 0;
         StringBuilder noteRep = new StringBuilder();
@@ -1369,36 +1524,25 @@ public class HornPlayer extends Module {
             if (!st.what.startsWith("note")) continue;
             int n = Integer.parseInt(st.what.substring(4));
             notesAll++;
-            boolean ok = st.at != 0 && calibHeard.contains(st.at);
+            boolean ok = heard(st);
             Double c = ok ? calibCents.get(st.at) : null;
-            if (ok && c != null && Math.abs(c) <= 30) notesOk++;
+            if (inTune(st)) notesOk++;
             noteRep.append(String.format(Locale.ROOT, "  %-3s (%2d) at %6.2f°: %s%n", noteName(n), n, st.angle,
-                !ok ? "silent" : String.format(Locale.ROOT, "pitch %.3f, %+.0f cents%s", calibPitch.get(st.at), c, Math.abs(c) > 30 ? "  <- off" : "")));
+                !ok || c == null ? "silent" : String.format(Locale.ROOT, "pitch %.3f, %+.0f cents%s", calibPitch.get(st.at), c, Math.abs(c) > 30 ? "  <- off" : "")));
         }
-        if (notesAll > 0) rep.append("\nEvery note:\n").append(noteRep);
-        String cdLine;
-        if (cd > 0) {
-            cooldown.set(cd + 25);
-            learnedCooldown = 0;
-            cdLine = "Cooldown: notes " + cd + " ms apart still play: click-cooldown-ms set to " + (cd + 25);
-        } else {
-            cdLine = "Cooldown test unclear (no note played twice): click-cooldown-ms left at " + cooldown.get();
+        if (notesAll > 0) {
+            rep.append("\nEvery note:\n").append(noteRep);
+            summary.add(String.format(Locale.ROOT, "Every note: %d of %d played in tune.", notesOk, notesAll));
         }
-        rep.append(cdLine).append("\n");
+        rep.append(String.format(Locale.ROOT, "%nNow: wait %d ms between notes (click-cooldown-ms %d + safety-margin-ms %d), look-back-ticks %d, lowest-angle %.0f%n",
+            cooldownMs(), cooldown.get(), margin.get(), lookBack.get(), lowestAngle.get()));
         try {
             Files.createDirectories(DIR);
             Files.writeString(CALIB, rep.toString(), StandardCharsets.UTF_8);
         } catch (IOException ignored) {}
-        info("%s", cdLine);
-        info("%s", reachLine);
-        if (notesAll > 0) info("Every note: %d of %d played in tune.", notesOk, notesAll);
+        for (String s : summary) info("%s", s);
         info("Sound delay: %s. Full report: mining-master/horn-calibration.txt", delay < 0 ? "never heard" : delay + " ms");
         if (calibDone != null) calibDone.run();
-    }
-
-    private static int prevGap(int g) {
-        for (int i = 1; i < GAPS.length; i++) if (GAPS[i] == g) return GAPS[i - 1];
-        return -1;
     }
 
     @EventHandler
