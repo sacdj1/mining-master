@@ -212,8 +212,18 @@ public final class MuseumProgress {
     }
 
     private static void read(ItemStack st) {
+        Progress p = parse(st);
+        if (p == null) return;
+        get();
+        if (p.equals(progress)) return;
+        progress = p;
+        save();
+    }
+
+    /** What a Museum Progression item says (items, artifacts, total %, Hermit Score and Tag), or null if it says none of it. */
+    public static Progress parse(ItemStack st) {
         ItemLore lore = st.get(DataComponents.LORE);
-        if (lore == null) return;
+        if (lore == null) return null;
         int items = -1, itemsTotal = -1, arts = -1, artsTotal = -1, hermit = -1, nextScore = -1;
         String tag = "", next = "";
         double pct = -1;
@@ -229,11 +239,7 @@ public final class MuseumProgress {
                 if (m.group(2) != null) { next = m.group(2); nextScore = Integer.parseInt(m.group(3)); }
             }
         }
-        if (items < 0 && arts < 0) return;
-        Progress p = new Progress(items, itemsTotal, arts, artsTotal, pct, hermit, tag, next, nextScore);
-        get();
-        if (p.equals(progress)) return;
-        progress = p;
-        save();
+        if (items < 0 && arts < 0) return null;
+        return new Progress(items, itemsTotal, arts, artsTotal, pct, hermit, tag, next, nextScore);
     }
 }

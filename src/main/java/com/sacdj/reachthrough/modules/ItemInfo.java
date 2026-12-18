@@ -616,6 +616,40 @@ public class ItemInfo extends Module {
         return cur < 0 ? null : new int[] {cur, tot};
     }
 
+    private final Element museumProgress = new Element("Museum Progress", "museum-progress", "The Museum menu's Museum Progression item (the ender eye): your museum numbers on it.",
+        Display.Always, true, Anchor.BottomRight, 0, ColorMode.Custom, new SettingColor(85, 255, 85), new SettingColor(255, 215, 80), 255);
+
+    private final Setting<String> museumProgressFormat = museumProgress.group.add(new StringSetting.Builder()
+        .name("museum-progress-format")
+        .description("Text for the mark: {pct} = total %, {items} / {itemsTotal}, {artifacts} / {artifactsTotal} (e.g. \"{pct}%\", \"{items}/{itemsTotal}\").")
+        .defaultValue("{pct}%")
+        .visible(museumProgress::on)
+        .build());
+
+    private final Element hermitMark = new Element("Hermit Score", "hermit-score", "The Museum Progression item (the ender eye): your Hermit Score and Tag on it.",
+        Display.Always, true, Anchor.TopLeft, 0, ColorMode.Custom, new SettingColor(203, 101, 255), new SettingColor(235, 212, 255), 255);
+
+    private final Setting<String> hermitFormat = hermitMark.group.add(new StringSetting.Builder()
+        .name("hermit-score-format")
+        .description("Text for the mark: {score} = Hermit Score, {tag} = your Hermit Tag, {next} = the next tag, {need} = the score it needs, {togo} = how much more (e.g. \"{score}\", \"{tag}\", \"{score}/{need}\", \"+{togo}\").")
+        .defaultValue("{score}")
+        .visible(hermitMark::on)
+        .build());
+
+    private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.format(Locale.ROOT, "%.1f", v); }
+
+    private static String museumText(String fmt, com.sacdj.reachthrough.MuseumProgress.Progress p) {
+        return fmt.replace("{pct}", p.totalPct() >= 0 ? num(p.totalPct()) : "?")
+            .replace("{itemsTotal}", String.valueOf(p.itemsTotal())).replace("{items}", String.valueOf(p.items()))
+            .replace("{artifactsTotal}", String.valueOf(p.artifactsTotal())).replace("{artifacts}", String.valueOf(p.artifacts()));
+    }
+
+    private static String hermitText(String fmt, com.sacdj.reachthrough.MuseumProgress.Progress p) {
+        return fmt.replace("{score}", String.valueOf(p.hermit())).replace("{tag}", p.hermitTag()).replace("{next}", p.nextTag())
+            .replace("{need}", p.nextScore() > 0 ? String.valueOf(p.nextScore()) : "-")
+            .replace("{togo}", p.nextScore() > 0 ? String.valueOf(Math.max(0, p.nextScore() - p.hermit())) : "0");
+    }
+
     private final Element category = new Element("Category Mark", "category", "A symbol for the item's category (tool, armor...).",
         Display.Off, true, Anchor.MiddleRight, 0, ColorMode.Custom, new SettingColor(200, 200, 200), new SettingColor(255, 255, 255), 255);
 
@@ -1620,7 +1654,7 @@ public class ItemInfo extends Module {
         if (m == null || !m.isActive() || stack.isEmpty() || m.hiddenWhileHeld()) return;
         // The Upgrades mark shows in the Museum menu even when the menu filter leaves that menu out.
         boolean onlyUpgrade = drawingMenuSlot && !m.menuAllowed();
-        if (onlyUpgrade && m.cached(stack).upgrade == null) return;
+        if (onlyUpgrade && m.cached(stack).upgrade == null && m.cached(stack).museum == null) return;
         if (com.sacdj.reachthrough.ItemSearch.hides(stack)) return; // .items search on: only matches keep their marks
         Cached c = m.cached(stack);
         List<Mark> marks = new ArrayList<>(c.rules.size() + 7);
@@ -1637,6 +1671,10 @@ public class ItemInfo extends Module {
         if (c.upgrade != null && m.upgradePoints.shown()) {
             String tot = c.upgrade[1] >= 0 ? String.valueOf(c.upgrade[1]) : "?";
             marks.add(m.mark(m.upgradePoints, m.upgradePointsFormat.get().replace("{n}", String.valueOf(c.upgrade[0])).replace("{total}", tot), c.plainColor, null));
+        }
+        if (c.museum != null) {
+            if (m.museumProgress.shown()) marks.add(m.mark(m.museumProgress, museumText(m.museumProgressFormat.get(), c.museum), c.plainColor, null));
+            if (c.museum.hermit() >= 0 && m.hermitMark.shown()) marks.add(m.mark(m.hermitMark, hermitText(m.hermitFormat.get(), c.museum), c.plainColor, null));
         }
         if (d != null && m.rarityOk(d)) {
             if (d.rarity > 0 && m.rarity.shown()) marks.add(m.mark(m.rarity, m.rarityLabelFor(d.rarity), d.color, null));
@@ -1800,6 +1838,8 @@ public class ItemInfo extends Module {
         List<Rule> rules = List.of();
         Df df;
         int[] upgrade;
+        /** The Museum Progression item's numbers, null on any other item. */
+        com.sacdj.reachthrough.MuseumProgress.Progress museum;
     }
 
     /** What DiamondFire's hypercube:* tags say about an item. */
@@ -1832,6 +1872,7 @@ public class ItemInfo extends Module {
         c.df = parseDf(stack, name, lore);
         c.rules = rules(name, lore);
         c.upgrade = upgradePoints(stack, lore);
+        if (stack.getHoverName().getString().trim().equalsIgnoreCase("Museum Progression")) c.museum = com.sacdj.reachthrough.MuseumProgress.parse(stack);
         cache.put(stack, c);
         return c;
     }
