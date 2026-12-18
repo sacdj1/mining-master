@@ -158,14 +158,20 @@ public class HornPlayer extends Module {
 
     private final Setting<Late> late = sgSong.add(new EnumSetting.Builder<Late>()
         .name("too-fast-notes")
-        .description("A note that comes before the cooldown is over. Skip = leave it out (the song keeps its tempo). Wait = play it late (every note, slower).")
-        .defaultValue(Late.Skip)
+        .description("A note that comes before the cooldown is over (rare with slow-to-fit). Wait = play it a little late, every note plays. Skip = leave it out, the song keeps its tempo.")
+        .defaultValue(Late.Wait)
         .build());
 
     private final Setting<Chord> chord = sgSong.add(new EnumSetting.Builder<Chord>()
         .name("chords")
         .description(".nbs notes that sound together: which one is played (one note at a time).")
         .defaultValue(Chord.Highest)
+        .build());
+
+    private final Setting<Boolean> slowToFit = sgSong.add(new BoolSetting.Builder()
+        .name("slow-to-fit")
+        .description("If notes of the part you play come closer together than the instrument's cooldown, slow the whole song down just enough that every note plays.")
+        .defaultValue(true)
         .build());
 
     private final Setting<Boolean> loop = sgSong.add(new BoolSetting.Builder()
@@ -333,18 +339,19 @@ public class HornPlayer extends Module {
             }
             table.add(theme.label(label)).expandCellX();
             if (nbs != null) {
-                // which instrument this song follows: the horn plays one note at a time
-                List<int[]> insts = instruments(nbs);
+                // which part this song follows: the horn plays one note at a time
                 List<String> names = new ArrayList<>();
                 List<Integer> ids = new ArrayList<>();
-                names.add("Auto: " + instrumentName(autoInstrument(nbs)));
+                names.add("Auto: " + partName(nbs, AUTO));
                 ids.add(AUTO);
-                for (int[] i : insts) { names.add(instrumentName(i[0]) + " · " + i[1] + " notes"); ids.add(i[0]); }
-                names.add("All instruments");
+                for (int[] x : layers(nbs)) { names.add(layerLabel(nbs, x[0]) + " · " + instrumentName(x[2]) + " · " + x[1] + " notes"); ids.add(LAYER - x[0]); }
+                List<int[]> insts = instruments(nbs);
+                if (insts.size() > 1) for (int[] i : insts) { names.add("All " + instrumentName(i[0]) + " · " + i[1] + " notes"); ids.add(i[0]); }
+                names.add("Everything");
                 ids.add(ALL);
                 int cur = Math.max(0, ids.indexOf(choice(f)));
                 var dd = table.add(theme.dropdown(names.toArray(new String[0]), names.get(cur))).widget();
-                dd.tooltip = "The instrument part you play in this song. Everyone in a band can pick a different one.";
+                dd.tooltip = "The part you play in this song (Auto = the melody). Everyone in a band can pick a different one.";
                 dd.action = () -> setChoice(f, ids.get(names.indexOf(dd.get())));
             } else {
                 table.add(theme.label(""));
@@ -483,7 +490,7 @@ public class HornPlayer extends Module {
         shift = 0;
         clicks.clear();
         long now = System.currentTimeMillis();
-        this.bandSpeed = from == null ? null : bandSpeed;
+        this.bandSpeed = from == null ? fitSpeed() : bandSpeed;
         if (from != null) {
             startedAt = at + clockOffset.get();
             Notices.info(this, "%s started %s: playing along in %.1f s%s", from, songName, Math.max(0, startedAt - now) / 1000.0,
@@ -491,7 +498,7 @@ public class HornPlayer extends Module {
         } else if (!band.get().isEmpty() && !songFile.get().isBlank()) {
             startedAt = now + countIn.get();
             String file = fileName();
-            sendBand("play", startedAt + " " + String.format(Locale.ROOT, "%.3f", speed.get()) + " " + crc(file) + " " + file);
+            sendBand("play", startedAt + " " + String.format(Locale.ROOT, "%.3f", speed()) + " " + crc(file) + " " + file);
             Notices.info(this, "Playing %s with %s in %.1f s.", songName, String.join(", ", band.get()), countIn.get() / 1000.0);
         } else {
             startedAt = now;
@@ -500,7 +507,20 @@ public class HornPlayer extends Module {
         playing = true;
     }
 
+    /** The speed this song plays at: the band leader's, or slowed to fit the cooldown; null = the speed setting. */
     private Double bandSpeed;
+
+    /** slow-to-fit: the speed at which the closest two notes are still a cooldown apart (null = no need). */
+    private Double fitSpeed() {
+        if (!slowToFit.get() || noCooldown.get() || song.size() < 2) return null;
+        long gap = Long.MAX_VALUE;
+        for (int i = 1; i < song.size(); i++) gap = Math.min(gap, song.get(i).at() - song.get(i - 1).at());
+        double need = cooldownMs() + 20; // a little room for lag
+        double fit = gap / need;
+        if (gap <= 0 || fit >= speed.get()) return null;
+        Notices.info(this, "Slowed to %.0f%% so every note fits the cooldown (closest notes %d ms apart).", fit * 100, gap);
+        return Math.max(0.1, fit);
+    }
 
     private double speed() { return bandSpeed != null ? bandSpeed : speed.get(); }
 
@@ -630,10 +650,9 @@ public class HornPlayer extends Module {
             if (p.toString().toLowerCase(Locale.ROOT).endsWith(".nbs")) {
                 Nbs n = parseNbs(Files.readAllBytes(p));
                 int c = choice(songName);
-                int inst = c == AUTO ? autoInstrument(n) : c;
                 if (!n.title().isBlank()) songName = n.title().strip();
                 song = fromNbs(n, c);
-                songName += " · " + (inst == ALL ? "all instruments" : instrumentName(inst));
+                songName += " · " + partName(n, c);
             } else {
                 song = fromText(Files.readString(p, StandardCharsets.UTF_8));
             }
@@ -714,9 +733,9 @@ public class HornPlayer extends Module {
     // ---- .nbs: one instrument of the song ----
 
     /** One note of a .nbs file: its tick, instrument and note (0-24 before transpose, fractions = fine tuning). */
-    private record Raw(int tick, int inst, double key) {}
+    private record Raw(int tick, int layer, int inst, double key) {}
     /** A parsed .nbs file. */
-    private record Nbs(String title, double ticksPerSecond, List<Raw> notes) {}
+    private record Nbs(String title, double ticksPerSecond, List<Raw> notes, List<String> layerNames) {}
 
     private static final String[] INSTRUMENTS = {"Harp", "Double Bass", "Bass Drum", "Snare Drum", "Click", "Guitar", "Flute", "Bell",
         "Chime", "Xylophone", "Iron Xylophone", "Cow Bell", "Didgeridoo", "Bit", "Banjo", "Pling"};
@@ -735,7 +754,7 @@ public class HornPlayer extends Module {
             b.get(); // vanilla instrument count
             if (version >= 3) b.getShort(); // length
         }
-        b.getShort(); // layer count
+        int layerCount = b.getShort();
         String title = readString(b);
         for (int i = 0; i < 3; i++) readString(b); // author, original author, description
         double tps = (b.getShort() & 0xFFFF) / 100.0;
@@ -750,17 +769,29 @@ public class HornPlayer extends Module {
             int jump = b.getShort() & 0xFFFF;
             if (jump == 0) break;
             tick += jump;
+            int layer = -1;
             while (b.remaining() >= 2) {
                 int lj = b.getShort() & 0xFFFF;
                 if (lj == 0) break;
+                layer += lj;
                 int inst = b.get() & 0xFF;
                 int key = b.get() & 0xFF;
                 int cents = 0;
                 if (version >= 4) { b.get(); b.get(); cents = b.getShort(); }
-                out.add(new Raw(tick, inst, key - 33 + cents / 100.0)); // key 33 = F#3
+                out.add(new Raw(tick, layer, inst, key - 33 + cents / 100.0)); // key 33 = F#3
             }
         }
-        return new Nbs(title, tps, out);
+        // the layer names come after the notes (best effort: a song plays without them)
+        List<String> names = new ArrayList<>();
+        try {
+            for (int i = 0; i < layerCount; i++) {
+                names.add(readString(b).strip());
+                if (version >= 4) b.get(); // locked
+                b.get(); // volume
+                if (version >= 2) b.get(); // stereo
+            }
+        } catch (RuntimeException ignored) {}
+        return new Nbs(title, tps, out, names);
     }
 
     private static String readString(ByteBuffer b) {
@@ -788,16 +819,72 @@ public class HornPlayer extends Module {
         return l.isEmpty() ? 0 : l.get(0)[0];
     }
 
-    public static final int AUTO = -1, ALL = -2;
+    public static final int AUTO = -1, ALL = -2, LAYER = -1000;
 
-    /** The song's notes for one instrument (or ALL): one note at a time, chords by the chords setting. */
-    private List<Note> fromNbs(Nbs n, int inst) {
-        if (inst == AUTO) inst = autoInstrument(n);
+    private static boolean isLayer(int code) { return code <= LAYER; }
+
+    private static int layerOf(int code) { return LAYER - code; }
+
+    private static boolean inPart(Raw r, int code) {
+        return code == ALL || (isLayer(code) ? r.layer() == layerOf(code) : r.inst() == code);
+    }
+
+    /** Layers with notes: {layer, notes, main instrument, average key × 100}. */
+    private static List<int[]> layers(Nbs n) {
+        java.util.Map<Integer, List<Raw>> by = new java.util.TreeMap<>();
+        for (Raw r : n.notes()) by.computeIfAbsent(r.layer(), k -> new ArrayList<>()).add(r);
+        List<int[]> out = new ArrayList<>();
+        for (var e : by.entrySet()) {
+            java.util.Map<Integer, Integer> inst = new java.util.HashMap<>();
+            double sum = 0;
+            for (Raw r : e.getValue()) { inst.merge(r.inst(), 1, Integer::sum); sum += r.key(); }
+            int main = inst.entrySet().stream().max(java.util.Map.Entry.comparingByValue()).get().getKey();
+            out.add(new int[] {e.getKey(), e.getValue().size(), main, (int) Math.round(sum / e.getValue().size() * 100)});
+        }
+        return out;
+    }
+
+    /**
+     * Auto: the melody. Of the layers with at least a third as many notes as the busiest one (drums left out), the one
+     * that sits highest. Human-made songs often put melody and accompaniment on the same instrument, on their own layers.
+     */
+    private static int autoPart(Nbs n) {
+        List<int[]> l = layers(n);
+        if (l.isEmpty()) return ALL;
+        int most = 0;
+        for (int[] x : l) if (!drum(x[2])) most = Math.max(most, x[1]);
+        int[] best = null;
+        for (int[] x : l) {
+            if (drum(x[2]) && most > 0) continue;
+            if (x[1] * 3 < most) continue;
+            if (best == null || x[3] > best[3]) best = x;
+        }
+        return best == null ? ALL : LAYER - best[0];
+    }
+
+    private static String layerLabel(Nbs n, int layer) {
+        String name = layer < n.layerNames().size() ? n.layerNames().get(layer) : "";
+        return "Layer " + (layer + 1) + (name.isEmpty() ? "" : " \"" + name + "\"");
+    }
+
+    private static String partName(Nbs n, int code) {
+        if (code == AUTO) code = autoPart(n);
+        if (code == ALL) return "everything";
+        if (isLayer(code)) {
+            for (int[] x : layers(n)) if (x[0] == layerOf(code)) return layerLabel(n, x[0]) + " (" + instrumentName(x[2]) + ")";
+            return layerLabel(n, layerOf(code));
+        }
+        return "all " + instrumentName(code);
+    }
+
+    /** The song's notes for one part (a layer, an instrument, or ALL): one note at a time, chords by the chords setting. */
+    private List<Note> fromNbs(Nbs n, int part) {
+        if (part == AUTO) part = autoPart(n);
         List<Note> out = new ArrayList<>();
         int tick = Integer.MIN_VALUE;
         double pick = Double.NaN;
         for (Raw r : n.notes()) {
-            if (inst != ALL && r.inst() != inst) continue;
+            if (!inPart(r, part)) continue;
             if (r.tick() != tick) {
                 if (!Double.isNaN(pick)) out.add(new Note(Math.round(tick * 1000 / n.ticksPerSecond()), pick));
                 tick = r.tick();
@@ -828,8 +915,8 @@ public class HornPlayer extends Module {
         loadChoices();
         if (inst == AUTO) choices.remove(file);
         else choices.put(file, inst);
-        StringBuilder sb = new StringBuilder("# song file = instrument it follows (number, or all); not listed = auto\n");
-        for (var e : new java.util.TreeMap<>(choices).entrySet()) sb.append(e.getKey()).append(" = ").append(e.getValue() == ALL ? "all" : e.getValue()).append('\n');
+        StringBuilder sb = new StringBuilder("# song file = part it follows: layer <n>, an instrument number, or all; not listed = auto (the melody)\n");
+        for (var e : new java.util.TreeMap<>(choices).entrySet()) sb.append(e.getKey()).append(" = ").append(e.getValue() == ALL ? "all" : isLayer(e.getValue()) ? "layer " + (layerOf(e.getValue()) + 1) : String.valueOf(e.getValue())).append('\n');
         try {
             Files.createDirectories(SONGS);
             Files.writeString(CHOICES, sb.toString(), StandardCharsets.UTF_8);
@@ -848,7 +935,10 @@ public class HornPlayer extends Module {
                 if (line.startsWith("#") || eq < 0) continue;
                 String v = line.substring(eq + 1).trim();
                 try {
-                    choices.put(line.substring(0, eq).trim(), v.equalsIgnoreCase("all") ? ALL : Integer.parseInt(v));
+                    int code = v.equalsIgnoreCase("all") ? ALL
+                        : v.toLowerCase(Locale.ROOT).startsWith("layer") ? LAYER - (Integer.parseInt(v.substring(5).trim()) - 1)
+                        : Integer.parseInt(v);
+                    choices.put(line.substring(0, eq).trim(), code);
                 } catch (NumberFormatException ignored) {}
             }
         } catch (IOException ignored) {}
