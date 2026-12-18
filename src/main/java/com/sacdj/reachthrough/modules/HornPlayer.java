@@ -79,6 +79,12 @@ public class HornPlayer extends Module {
         .sliderRange(50, 1000)
         .build());
 
+    private final Setting<Boolean> background = sgGeneral.add(new BoolSetting.Builder()
+        .name("background")
+        .description("Play while doing other things: keep the instrument anywhere in your hotbar and hold what you like; for each note it's in your hand only for that moment, then you're back on your item.")
+        .defaultValue(false)
+        .build());
+
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
         .name("no-interact")
         .description("The instrument only plays when you punch air. If a block or someone is in reach where a note points, turn sideways to where there's only air (the note's up/down angle stays).")
@@ -388,6 +394,21 @@ public class HornPlayer extends Module {
 
     private boolean holding() { return mc.player != null && instrument(mc.player.getMainHandItem()); }
 
+    /** The hotbar slot with an instrument for background play (-1 = none). */
+    private int hornSlot() {
+        if (mc.player == null) return -1;
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < 9; i++) if (instrument(inv.getItem(i))) return i;
+        return -1;
+    }
+
+    /** Can play now: holding it, or (background) it's in the hotbar. */
+    private boolean available() { return holding() || background.get() && hornSlot() >= 0; }
+
+    private String needInstrument() {
+        return background.get() ? "Put an instrument (the Goat Horn) in your hotbar." : "Hold an instrument (the Goat Horn) in your main hand.";
+    }
+
     // ---- keys ----
 
     @EventHandler
@@ -419,7 +440,7 @@ public class HornPlayer extends Module {
      */
     private void start(String from, long at, double bandSpeed) {
         if (!ServerInfo.onPlot()) { Notices.warn(this, "Only on the Mining Masters plot."); return; }
-        if (from == null && !holding()) { Notices.warn(this, "Hold an instrument (the Goat Horn) in your main hand."); return; }
+        if (from == null && !available()) { Notices.warn(this, "%s", needInstrument()); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
         index = 0;
@@ -430,7 +451,7 @@ public class HornPlayer extends Module {
         if (from != null) {
             startedAt = at + clockOffset.get();
             Notices.info(this, "%s started %s: playing along in %.1f s%s", from, songName, Math.max(0, startedAt - now) / 1000.0,
-                holding() ? "." : " - hold your instrument!");
+                available() ? "." : " - " + needInstrument());
         } else if (!band.get().isEmpty() && !songFile.get().isBlank()) {
             startedAt = now + countIn.get();
             String file = fileName();
@@ -805,7 +826,7 @@ public class HornPlayer extends Module {
         if (!ServerInfo.onPlot()) { stop("Stopped: left the plot."); return; }
         long now = System.currentTimeMillis();
         if (now < startedAt) return; // the count-in, or the pause before a loop starts again
-        if (!holding()) { stop("Stopped: no instrument in your main hand."); return; }
+        if (!available()) { stop(background.get() ? "Stopped: no instrument in your hotbar." : "Stopped: no instrument in your main hand."); return; }
         long songTime = (long) ((now - startedAt) * speed()) - shift;
         if (index >= song.size()) {
             if (loop.get()) {
@@ -881,9 +902,23 @@ public class HornPlayer extends Module {
         if (mc.player == null) return;
         ourClick = true;
         ourAngle = angle;
-        // what a left click on air does in 26.3: the swing, then the punch packet
-        mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
-        mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
+        if (holding()) {
+            // what a left click on air does in 26.3: the swing, then the punch packet
+            mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
+            mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
+        } else if (background.get() && !(mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>)) {
+            // background: the instrument in hand for just this punch, then straight back to your item
+            int slot = hornSlot();
+            if (slot >= 0) {
+                var inv = mc.player.getInventory();
+                int prev = inv.getSelectedSlot();
+                inv.setSelectedSlot(slot);
+                mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(slot));
+                mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
+                inv.setSelectedSlot(prev);
+                mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
+            }
+        }
         ourClick = false;
     }
 
@@ -891,7 +926,7 @@ public class HornPlayer extends Module {
 
     @EventHandler
     private void onSend(PacketEvent.Send e) {
-        if (!(e.packet instanceof ServerboundPunchPacket) || !holding()) return;
+        if (!(e.packet instanceof ServerboundPunchPacket) || !(holding() || ourClick)) return;
         clicks.addLast(new Click(ourClick ? ourAngle : mc.player.getXRot(), System.currentTimeMillis()));
         while (clicks.size() > 16) clicks.removeFirst();
     }
