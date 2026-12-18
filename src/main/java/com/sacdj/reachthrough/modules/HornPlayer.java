@@ -174,6 +174,12 @@ public class HornPlayer extends Module {
         .defaultValue(Chord.Highest)
         .build());
 
+    private final Setting<Boolean> fillGaps = sgSong.add(new BoolSetting.Builder()
+        .name("fill-gaps")
+        .description(".nbs songs: where the part you play rests, also play the highest note the other parts play there (the accompaniment between melody notes), if it fits without slowing the song more. Not in a band: the others play those parts.")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Boolean> slowToFit = sgSong.add(new BoolSetting.Builder()
         .name("slow-to-fit")
         .description("If notes of the part you play come closer together than the instrument's cooldown, slow the whole song down just enough that every note plays.")
@@ -964,6 +970,38 @@ public class HornPlayer extends Module {
             else if (chord.get() == Chord.Lowest) pick = Math.min(pick, k);
         }
         if (!Double.isNaN(pick)) out.add(new Note(Math.round(tick * 1000 / n.ticksPerSecond()), pick));
+        if (fillGaps.get() && band.get().isEmpty() && part != ALL && out.size() >= 2) out = fill(n, part, out); // in a band the others play those parts
+        return out;
+    }
+
+    /**
+     * fill-gaps: where the part rests, the highest note the other layers play there - only where it fits between its
+     * neighbours as well as the part's own closest notes do, so the song needn't slow down any further for it.
+     */
+    private List<Note> fill(Nbs n, int part, List<Note> main) {
+        long minGap = Long.MAX_VALUE;
+        for (int i = 1; i < main.size(); i++) minGap = Math.min(minGap, main.get(i).at() - main.get(i - 1).at());
+        java.util.TreeMap<Long, Double> others = new java.util.TreeMap<>();
+        for (Raw r : n.notes()) {
+            if (inPart(r, part) || drum(r.inst())) continue;
+            double k = fit(r.key());
+            if (Double.isNaN(k)) continue;
+            others.merge(Math.round(r.tick() * 1000 / n.ticksPerSecond()), k, Math::max);
+        }
+        java.util.TreeMap<Long, Double> all = new java.util.TreeMap<>();
+        for (Note x : main) all.put(x.at(), x.note());
+        int added = 0;
+        for (var e : others.entrySet()) {
+            long t = e.getKey();
+            if (all.containsKey(t)) continue;
+            Long before = all.lowerKey(t), after = all.higherKey(t);
+            if (before != null && t - before < minGap || after != null && after - t < minGap) continue;
+            all.put(t, e.getValue());
+            added++;
+        }
+        if (added == 0) return main;
+        List<Note> out = new ArrayList<>(all.size());
+        for (var e : all.entrySet()) out.add(new Note(e.getKey(), e.getValue()));
         return out;
     }
 
