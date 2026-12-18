@@ -72,8 +72,8 @@ public class HornPlayer extends Module {
 
     private final Setting<Integer> cooldown = sgGeneral.add(new IntSetting.Builder()
         .name("click-cooldown-ms")
-        .description("Least time between two notes. Faster than the instrument's own cooldown and notes go silent.")
-        .defaultValue(300)
+        .description("Least time between two notes. Faster than the instrument's own cooldown and notes go silent (the Goat Horn's is about 225 ms, measured).")
+        .defaultValue(250)
         .range(50, 5000)
         .sliderRange(50, 1000)
         .build());
@@ -98,13 +98,13 @@ public class HornPlayer extends Module {
 
     private final Setting<Boolean> noInteract = sgGeneral.add(new BoolSetting.Builder()
         .name("no-interact")
-        .description("The instrument only plays when the punch hits nothing: no block and nobody in reach. If something is in reach where a note points, turn sideways to clear air (same up/down angle); if there's none, play it an octave higher.")
+        .description("Never punch a player or other mob: if someone is in reach where a note points, turn sideways until nobody is (the up/down angle stays). Blocks don't matter.")
         .defaultValue(true)
         .build());
 
     private final Setting<Boolean> autoTranspose = sgSong.add(new BoolSetting.Builder()
         .name("auto-transpose")
-        .description("Low notes mean looking down, and the floor in reach keeps them silent. Before a song (alone, not with a band), move it up just enough that its lowest note can be played where you stand.")
+        .description("If lowest-angle is set (the Horn Calibrator measures it), move a song up before it starts (alone, not with a band) just enough that its lowest note is at or above that angle.")
         .defaultValue(true)
         .build());
 
@@ -192,13 +192,13 @@ public class HornPlayer extends Module {
         .defaultValue(true)
         .build());
 
-    private final Setting<Double> airMargin = sgLearn.add(new DoubleSetting.Builder()
-        .name("air-reach-margin")
-        .description("Blocks closer than your block reach plus this keep a note silent. Measured by the Horn Calibrator (Mining Master Dev).")
-        .defaultValue(0.3)
-        .range(-2, 3)
-        .sliderRange(-1, 1.5)
-        .decimalPlaces(2)
+    private final Setting<Double> lowestAngle = sgLearn.add(new DoubleSetting.Builder()
+        .name("lowest-angle")
+        .description("How far down (degrees) notes still play; lower notes play an octave up. 45 = all the way (no limit). Measured by the Horn Calibrator (Mining Master Dev).")
+        .defaultValue(45)
+        .range(0, 45)
+        .sliderRange(0, 45)
+        .decimalPlaces(1)
         .build());
 
     private final Setting<Boolean> chatHeard = sgLearn.add(new BoolSetting.Builder()
@@ -289,14 +289,14 @@ public class HornPlayer extends Module {
         } catch (IOException ignored) {}
     }
 
-    /** A block in reach along this look (for the log). */
-    private boolean blockInReach(float yaw, float pitch) {
+    /** The block a left click would hit along this look (your block reach), or null for air. */
+    private net.minecraft.world.phys.BlockHitResult blockHit(float yaw, float pitch) {
         var eye = mc.player.getEyePosition();
         double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
         var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
         var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(mc.player.blockInteractionRange())),
             net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
-        return hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS;
+        return hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK ? hit : null;
     }
 
     /** The instrument you play with: in your hand, or (background) in the hotbar. */
@@ -533,7 +533,7 @@ public class HornPlayer extends Module {
         if (from == null && !available()) { Notices.warn(this, "%s", needInstrument()); return; }
         if (!loadSong()) return;
         if (song.isEmpty()) { Notices.warn(this, "%s has no notes it can play.", songName); return; }
-        if (from == null && band.get().isEmpty() && autoTranspose.get() && noInteract.get()) fitToFloor();
+        if (from == null && band.get().isEmpty() && autoTranspose.get() && lowestAngle.get() < maxAngle() - 0.5) fitToFloor();
         index = 0;
         shift = 0;
         clicks.clear();
@@ -559,7 +559,7 @@ public class HornPlayer extends Module {
     /** The speed this song plays at: the band leader's, or slowed to fit the cooldown; null = the speed setting. */
     private Double bandSpeed;
 
-    /** auto-transpose: move the whole song up so its lowest note has clear air (whole half steps, so it stays in tune). */
+    /** auto-transpose: move the whole song up so its lowest note is at or above lowest-angle (whole half steps, so it stays in tune). */
     private void fitToFloor() {
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         for (Note n : song) { lo = Math.min(lo, n.note()); hi = Math.max(hi, n.note()); }
@@ -567,13 +567,13 @@ public class HornPlayer extends Module {
         if (lo >= free - 0.001) return;
         int up = (int) Math.ceil(free - lo - 0.001);
         if (hi + up > 24.001) {
-            Notices.info(this, "Notes below %s are blocked by the floor here (and the song is too wide to move up): those play an octave higher. A ledge or high spot gets them.", noteName(Math.ceil(free)));
+            Notices.info(this, "Notes below %s don't play (lowest-angle) and the song is too wide to move up: those play an octave higher.", noteName(Math.ceil(free)));
             return;
         }
         List<Note> moved = new ArrayList<>(song.size());
         for (Note n : song) moved.add(new Note(n.at(), n.note() + up));
         song = moved;
-        Notices.info(this, "Moved the song up %d half step%s: below %s the floor is in reach and the horn stays silent.", up, up == 1 ? "" : "s", noteName(Math.ceil(free)));
+        Notices.info(this, "Moved the song up %d half step%s: notes below %s don't play (lowest-angle).", up, up == 1 ? "" : "s", noteName(Math.ceil(free)));
     }
 
     /** slow-to-fit: the speed at which the closest two notes are still a cooldown apart (null = no need). */
@@ -1057,24 +1057,22 @@ public class HornPlayer extends Module {
     private void click(float angle, double note) {
         lastClick = System.currentTimeMillis();
         float yaw = mc.player.getYRot();
+        // below lowest-angle notes don't play: the same note an octave up
+        if (angle > lowestAngle.get() + 0.01 && !Double.isNaN(note) && note + 12 <= 24.001) {
+            float up = angleFor(pitchOf(note + 12));
+            if (!Float.isNaN(up)) {
+                hlog("  octave up: %s is below lowest-angle, playing %s", noteName(note), noteName(note + 12));
+                angle = up;
+            }
+        }
         if (noInteract.get()) {
             Float free = airYaw(yaw, angle);
-            if (free == null && !Double.isNaN(note) && note + 12 <= 24.001) {
-                // nowhere clear at this angle (the floor, looking down): the same note an octave up
-                float up = angleFor(pitchOf(note + 12));
-                Float f2 = Float.isNaN(up) ? null : airYaw(yaw, up);
-                if (f2 != null) {
-                    hlog("  octave up: %s is blocked all around, playing %s", noteName(note), noteName(note + 12));
-                    angle = up;
-                    free = f2;
-                }
-            }
             if (free == null) {
-                Notices.warn(this, "No clear air to punch at %.0f° (a block or someone in reach all around): note left out.", angle);
-                hlog("  SKIP: blocked all around");
+                Notices.warn(this, "Someone is in reach all around you: note left out.");
+                hlog("  SKIP: someone in reach all around");
                 return;
             }
-            if (free != yaw) hlog("  turned %.0f° to clear air", free - yaw);
+            if (free != yaw) hlog("  turned %.0f° for someone in reach", free - yaw);
             yaw = free;
         }
         if (moveCamera.get()) {
@@ -1084,17 +1082,13 @@ public class HornPlayer extends Module {
         punch(yaw, angle);
     }
 
-    /** The lowest note (0-24) that has clear air in some direction from where you stand now. */
+    /** The lowest note (0-24) at or above lowest-angle. */
     private double lowestFreeNote() {
-        float yaw = mc.player.getYRot();
-        for (double n = 0; n <= 24; n += 0.25) {
-            float a = angleFor(pitchOf(n));
-            if (!Float.isNaN(a) && airYaw(yaw, a) != null) return n;
-        }
-        return 24;
+        double p = intercept - lowestAngle.get() * slope;
+        return p <= 0.5 ? 0 : Math.max(0, 12 + 12 * Math.log(p) / Math.log(2));
     }
 
-    /** The yaw nearest to this one where looking at this pitch hits nothing in reach, or null if every way does. */
+    /** The yaw nearest to this one where looking at this pitch hits nobody in reach, or null if every way does. */
     private Float airYaw(float yaw, float pitch) {
         if (air(yaw, pitch)) return yaw;
         for (int d = 10; d <= 180; d += 10) {
@@ -1104,15 +1098,11 @@ public class HornPlayer extends Module {
         return null;
     }
 
-    /** Nothing along this look within reach: no block, nobody (player, mob or other entity you could hit). */
+    /** Nobody (player, mob or other entity you could hit) along this look within reach. Blocks don't matter. */
     private boolean air(float yaw, float pitch) {
         var eye = mc.player.getEyePosition();
         double p = Math.toRadians(pitch), yw = Math.toRadians(yaw);
         var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
-        // blocks: the server's own check, your block reach, with a little room
-        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(mc.player.blockInteractionRange() + airMargin.get())),
-            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
-        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) return false;
         double reach = mc.player.entityInteractionRange() + 0.5;
         var end = eye.add(dir.scale(reach));
         var box = mc.player.getBoundingBox().expandTowards(dir.scale(reach)).inflate(1);
@@ -1140,8 +1130,15 @@ public class HornPlayer extends Module {
         }
         ourClick = true;
         ourAngle = angle;
-        hlog("  SENT yaw %.1f pitch %.2f %s, block in reach: %s, on cooldown: %s", yaw, angle, slot >= 0 ? "from hotbar slot " + (slot + 1) : "held",
-            blockInReach(yaw, angle), onCooldown(hornStack()));
+        // a block in reach where the note points: a real left click hits that block, so send that (an air punch is
+        // ignored by the server then); straight away cancelled, like a tap
+        net.minecraft.world.phys.BlockHitResult block = blockHit(yaw, angle);
+        if (block != null && mc.level.getBlockState(block.getBlockPos()).getDestroySpeed(mc.level, block.getBlockPos()) == 0) {
+            hlog("  block in reach breaks at a touch (%s): air punch instead", mc.level.getBlockState(block.getBlockPos()).getBlock().getName().getString());
+            block = null;
+        }
+        hlog("  SENT yaw %.1f pitch %.2f %s, %s, on cooldown: %s", yaw, angle, slot >= 0 ? "from hotbar slot " + (slot + 1) : "held",
+            block != null ? "hit block " + block.getBlockPos().toShortString() : "air punch", onCooldown(hornStack()));
         con.send(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.Rot(yaw, angle, ground, wall));
         if (slot >= 0) {
             mc.player.getInventory().setSelectedSlot(slot);
@@ -1149,7 +1146,14 @@ public class HornPlayer extends Module {
         } else {
             mc.player.swing(InteractionHand.MAIN_HAND, mc.player.getMainHandItem().getAttackAnimation(), false);
         }
-        con.send(ServerboundPunchPacket.INSTANCE);
+        if (block != null) {
+            con.send(new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, block.getBlockPos(), block.getDirection()));
+            con.send(new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, block.getBlockPos(), block.getDirection()));
+        } else {
+            con.send(ServerboundPunchPacket.INSTANCE);
+        }
         if (slot >= 0) {
             mc.player.getInventory().setSelectedSlot(prev);
             con.send(new net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket(prev));
@@ -1163,7 +1167,9 @@ public class HornPlayer extends Module {
 
     @EventHandler
     private void onSend(PacketEvent.Send e) {
-        if (!(e.packet instanceof ServerboundPunchPacket) || !(holding() || ourClick)) return;
+        boolean hitBlock = e.packet instanceof net.minecraft.network.protocol.game.ServerboundPlayerActionPacket pa
+            && pa.getAction() == net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK;
+        if (!(e.packet instanceof ServerboundPunchPacket || hitBlock) || !(holding() || ourClick)) return;
         long now = System.currentTimeMillis();
         clicks.addLast(new Click(ourClick ? ourAngle : mc.player.getXRot(), now, lastPunch == 0 ? Long.MAX_VALUE : now - lastPunch, ourClick));
         lastPunch = now;
@@ -1210,19 +1216,25 @@ public class HornPlayer extends Module {
     private Runnable calibDone;
     private final java.util.Set<Long> calibHeard = new java.util.HashSet<>();
     private final List<Long> calibDelays = new ArrayList<>();
+    private final java.util.Map<Long, Double> calibCents = new java.util.HashMap<>(), calibPitch = new java.util.HashMap<>();
     private static final int[] GAPS = {800, 600, 500, 450, 400, 350, 325, 300, 275, 250, 225, 200, 150, 100};
     private static final Path CALIB = DIR.resolve("horn-calibration.txt");
 
     public boolean calibrating() { return calib != null; }
 
     /** Start the test (the instrument in your hotbar or hand, on flat ground, clear air ahead). */
-    public boolean startCalibration(Runnable done) {
+    public boolean startCalibration(Runnable done) { return startCalibration(done, false); }
+
+    /** everyNote: also play each of the 25 notes once and check it. */
+    public boolean startCalibration(Runnable done, boolean everyNote) {
         if (mc.player == null || !available()) { Notices.warn(this, "%s", needInstrument()); return false; }
         if (playing) stop("Stopped for the calibration.");
         load();
         calib = new ArrayList<>();
         calibHeard.clear();
         calibDelays.clear();
+        calibCents.clear();
+        calibPitch.clear();
         calibDone = done;
         long t = 500;
         // 1: cooldown - two notes this far apart, then a long rest; level (F#4) then a little up (G#4) so they differ
@@ -1231,8 +1243,15 @@ public class HornPlayer extends Module {
             calib.add(new Step(t + g, -10f, "second", g));
             t += g + 1100;
         }
-        // 2: the floor - looking further down each time, without turning
+        // 2: looking further down each time, without turning
         for (int a = 10; a <= 44; a += 2) { calib.add(new Step(t, a, "down", 0)); t += 1100; }
+        // 3 (optional): every note, F#3 to F#5
+        if (everyNote) for (int n = 0; n <= 24; n++) {
+            float a = angleFor(pitchOf(n));
+            if (Float.isNaN(a)) continue;
+            calib.add(new Step(t, a, "note" + n, 0));
+            t += 700;
+        }
         calibStart = System.currentTimeMillis();
         Notices.info(this, "Calibrating: about %d s. Stand still on flat ground, don't move the mouse.", (t + 1500) / 1000);
         return true;
@@ -1283,28 +1302,42 @@ public class HornPlayer extends Module {
         java.util.Collections.sort(d);
         long delay = d.isEmpty() ? -1 : d.get(d.size() / 2);
         rep.append(String.format(Locale.ROOT, "%nSound comes back after: %s%n", delay < 0 ? "never heard" : delay + " ms (median of " + d.size() + ")"));
-        // floor: distance to the block hit at each angle, played or not
-        double silentMax = -1, playedMin = Double.MAX_VALUE;
-        rep.append("\nFloor test (angle down, distance to the block it points at, played?):\n");
+        // down: the furthest down a note still played, with every angle above it playing too
+        double low = -1;
+        boolean gapSeen = false;
+        rep.append("\nLooking down (played?):\n");
         for (Step st : steps) {
             if (!st.what.equals("down")) continue;
-            double dist = blockDistance(st.angle);
             boolean ok = st.at != 0 && calibHeard.contains(st.at);
-            rep.append(String.format(Locale.ROOT, "  %2.0f°: %s  %s%n", st.angle, dist < 0 ? "no block" : String.format(Locale.ROOT, "%.2f blocks", dist), ok ? "played" : "silent"));
-            if (dist < 0) continue;
-            if (ok) playedMin = Math.min(playedMin, dist);
-            else silentMax = Math.max(silentMax, dist);
+            rep.append(String.format(Locale.ROOT, "  %2.0f°: %s%n", st.angle, ok ? "played" : "silent"));
+            if (ok && !gapSeen) low = st.angle;
+            if (!ok) gapSeen = true;
         }
-        double reach = mc.player.blockInteractionRange();
         String reachLine;
-        if (silentMax >= 0 && playedMin < Double.MAX_VALUE && silentMax < playedMin) {
-            double r = (silentMax + playedMin) / 2;
-            airMargin.set(Math.round((r - reach + 0.15) * 100) / 100.0); // a little room past the middle
-            reachLine = String.format(Locale.ROOT, "Blocks keep it silent up to %.2f-%.2f blocks away (your reach %.1f): air-reach-margin set to %.2f", silentMax, playedMin, reach, airMargin.get());
+        if (low >= 44) {
+            lowestAngle.set(45.0);
+            reachLine = "Every angle down to 44° played: lowest-angle 45 (no limit)";
+        } else if (low >= 10) {
+            lowestAngle.set(low + 1);
+            reachLine = String.format(Locale.ROOT, "Notes play down to %.0f°, not below: lowest-angle set to %.0f", low, low + 1);
         } else {
-            reachLine = "Floor test unclear (move to flat open ground and run it again); air-reach-margin left at " + airMargin.get();
+            reachLine = "Looking-down test unclear (even 10° stayed silent); lowest-angle left at " + lowestAngle.get();
         }
         rep.append("\n").append(reachLine).append("\n");
+        // every note
+        int notesOk = 0, notesAll = 0;
+        StringBuilder noteRep = new StringBuilder();
+        for (Step st : steps) {
+            if (!st.what.startsWith("note")) continue;
+            int n = Integer.parseInt(st.what.substring(4));
+            notesAll++;
+            boolean ok = st.at != 0 && calibHeard.contains(st.at);
+            Double c = ok ? calibCents.get(st.at) : null;
+            if (ok && c != null && Math.abs(c) <= 30) notesOk++;
+            noteRep.append(String.format(Locale.ROOT, "  %-3s (%2d) at %6.2f°: %s%n", noteName(n), n, st.angle,
+                !ok ? "silent" : String.format(Locale.ROOT, "pitch %.3f, %+.0f cents%s", calibPitch.get(st.at), c, Math.abs(c) > 30 ? "  <- off" : "")));
+        }
+        if (notesAll > 0) rep.append("\nEvery note:\n").append(noteRep);
         String cdLine;
         if (cd > 0) {
             cooldown.set(cd + 25);
@@ -1320,6 +1353,7 @@ public class HornPlayer extends Module {
         } catch (IOException ignored) {}
         info("%s", cdLine);
         info("%s", reachLine);
+        if (notesAll > 0) info("Every note: %d of %d played in tune.", notesOk, notesAll);
         info("Sound delay: %s. Full report: mining-master/horn-calibration.txt", delay < 0 ? "never heard" : delay + " ms");
         if (calibDone != null) calibDone.run();
     }
@@ -1327,16 +1361,6 @@ public class HornPlayer extends Module {
     private static int prevGap(int g) {
         for (int i = 1; i < GAPS.length; i++) if (GAPS[i] == g) return GAPS[i - 1];
         return -1;
-    }
-
-    /** How far the block straight ahead at this pitch is (your yaw), -1 = none within 8 blocks. */
-    private double blockDistance(float pitch) {
-        var eye = mc.player.getEyePosition();
-        double p = Math.toRadians(pitch), yw = Math.toRadians(mc.player.getYRot());
-        var dir = new net.minecraft.world.phys.Vec3(-Math.sin(yw) * Math.cos(p), -Math.sin(p), Math.cos(yw) * Math.cos(p));
-        var hit = mc.level.clip(new net.minecraft.world.level.ClipContext(eye, eye.add(dir.scale(8)),
-            net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
-        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS ? -1 : hit.getLocation().distanceTo(eye);
     }
 
     @EventHandler
@@ -1393,7 +1417,7 @@ public class HornPlayer extends Module {
         }
         double expect = intercept - c.angle() * slope;
         double cents = expect > 0 ? 1200 * Math.log(pitch / expect) / Math.log(2) : Double.NaN;
-        if (c.ours() && calib != null) { calibHeard.add(c.at()); calibDelays.add(now - c.at()); }
+        if (c.ours() && calib != null) { calibHeard.add(c.at()); calibDelays.add(now - c.at()); calibCents.put(c.at(), cents); calibPitch.put(c.at(), (double) pitch); }
         if (c.ours() && playing) hlog("  HEARD %s for %.2f° (%+.0f cents) %d ms after sending", noteName(12 + 12 * Math.log(pitch) / Math.log(2)), c.angle(), cents, now - c.at());
         if (chatHeard.get()) info("%.1f° → %s (pitch %.3f, %+.0f cents from the line)", c.angle(), noteName(12 + 12 * Math.log(pitch) / Math.log(2)), pitch, cents);
         if (!learn.get()) return;
