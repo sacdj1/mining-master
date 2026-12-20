@@ -17,13 +17,14 @@ import java.util.concurrent.CompletableFuture;
  * Edit Block Highlight's list from chat.
  *   .block coal_ore black            add (or change) a block, with fill colour
  *   .block coal_ore black white      ... and border colour
+ *   .block coal_ore iron_ore gold    several blocks at once, all with the same colours
  *   .block remove coal_ore           take it off the list
  *   .block list                      show the list
  *   .block clear                     empty the list
  */
 public class BlockCommand extends Command {
     public BlockCommand() {
-        super("block", "Add/remove blocks for Block Highlight: .block <block> [fill colour] [border colour], .block remove <block>, .block list, .block clear.", "highlight");
+        super("block", "Add/remove blocks for Block Highlight: .block <block> [more blocks...] [fill colour] [border colour], .block remove <block>, .block list, .block clear.", "highlight");
     }
 
     @Override
@@ -67,23 +68,27 @@ public class BlockCommand extends Command {
                 else warning("%s isn't on the list.", w[1]);
             }
             default -> {
-                for (int i = 1; i < w.length; i++) {
-                    if (!BlockHighlight.isColor(w[i])) {
-                        error("\"%s\" isn't a colour. Use #RRGGBB, #RRGGBBAA or a name: %s", w[i], String.join(", ", BlockHighlight.colorNames()));
+                // blocks first, then up to two colours (fill, border) for all of them; the first word is always a block
+                int colorsFrom = w.length;
+                while (colorsFrom > 1 && w.length - colorsFrom < 2 && BlockHighlight.isColor(w[colorsFrom - 1])) colorsFrom--;
+                String colors = String.join(" ", java.util.Arrays.copyOfRange(w, colorsFrom, w.length));
+                List<String> lines = bh.lines();
+                for (int i = 0; i < colorsFrom; i++) {
+                    String block = w[i];
+                    if (BlockHighlight.isColor(block) && i > 0) {
+                        error("\"%s\" looks like a colour in the middle: colours go after all the blocks (.block <blocks...> [fill] [border]).", block);
                         return;
                     }
                 }
-                if (w.length > 3) {
-                    error("Usage: .block <block> [fill colour] [border colour]");
-                    return;
+                for (int i = 0; i < colorsFrom; i++) {
+                    String block = w[i];
+                    String line = colors.isEmpty() ? block : block + " " + colors;
+                    boolean replaced = lines.removeIf(l -> first(l).equals(block));
+                    lines.add(line);
+                    info("%s %s.", replaced ? "Updated" : "Added", line);
+                    if (!matchesAnything(block)) warning("No block id contains \"%s\" - check the spelling.", block);
                 }
-                String line = String.join(" ", w);
-                List<String> lines = bh.lines();
-                boolean replaced = lines.removeIf(l -> first(l).equals(w[0]));
-                lines.add(line);
                 bh.setLines(lines);
-                info("%s %s.", replaced ? "Updated" : "Added", line);
-                if (!matchesAnything(w[0])) warning("No block id contains \"%s\" - check the spelling.", w[0]);
                 if (!bh.isActive()) warning("Block Highlight is off - turn it on to see it.");
             }
         }
@@ -117,7 +122,7 @@ public class BlockCommand extends Command {
         return false;
     }
 
-    /** First word: subcommands + block ids. Later words: colour names (or the listed blocks after "remove"). */
+    /** First word: subcommands + block ids. Later words: more block ids and colour names (or the listed blocks after "remove"). */
     private CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(SuggestionsBuilder b) {
         String rem = b.getRemaining().toLowerCase(Locale.ROOT);
         int sp = rem.lastIndexOf(' ');
@@ -137,6 +142,19 @@ public class BlockCommand extends Command {
             if (bh != null) for (String l : bh.lines()) if (first(l).startsWith(cur)) sb.suggest(first(l));
         } else {
             for (String c : BlockHighlight.colorNames()) if (c.startsWith(cur)) sb.suggest(c);
+            // more blocks, as long as no colour has been given yet
+            String[] done = rem.substring(0, sp).trim().split("\\s+");
+            boolean colourGiven = false;
+            for (int i = 1; i < done.length; i++) if (BlockHighlight.isColor(done[i])) colourGiven = true;
+            if (!colourGiven && !cur.isEmpty()) {
+                int n = 0;
+                for (var id : BuiltInRegistries.BLOCK.keySet()) {
+                    if (id.getPath().startsWith(cur)) {
+                        sb.suggest(id.getPath());
+                        if (++n > 200) break;
+                    }
+                }
+            }
         }
         return sb.buildFuture();
     }
