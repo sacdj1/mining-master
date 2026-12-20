@@ -82,6 +82,12 @@ public class ActivationWatchdog {
         if (ma != null) ma.drawFromListener(event);
     }
 
+    /** Asteroid keeps W/A/S/D held when a menu opens (its own GUI-move leftover): let go of them unless GUI Move is on. */
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.LOWEST)
+    private void onOpenScreen(meteordevelopment.meteorclient.events.game.OpenScreenEvent event) {
+        if (!event.isCancelled()) com.sacdj.reachthrough.modules.GuiMove.onOpenScreen(event.screen);
+    }
+
     @EventHandler
     private void onGameJoined(GameJoinedEvent event) {
         BreakIndicatorsNoEsp.onWorldChange();

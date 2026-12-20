@@ -57,6 +57,21 @@ public class GuiMove extends Module {
         held.clear();
     }
 
+    /**
+     * A menu is opening. Vanilla lets go of every key then, but Asteroid leaves the four movement keys held, so you'd
+     * keep walking in your inventory. Without GUI Move on (for this menu) they're let go of here, like in vanilla.
+     */
+    public static void onOpenScreen(Screen s) {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (s == null || mc.options == null) return;
+        GuiMove g = meteordevelopment.meteorclient.systems.modules.Modules.get().get(GuiMove.class);
+        if (g != null && g.isActive() && g.allowed(s)) return;
+        mc.options.keyUp.setDown(false);
+        mc.options.keyDown.setDown(false);
+        mc.options.keyLeft.setDown(false);
+        mc.options.keyRight.setDown(false);
+    }
+
     private boolean allowed(Screen s) {
         if (s == null || s instanceof ChatScreen || s instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen) return false;
         if (s.getFocused() instanceof EditBox) return false; // typing in a text box
