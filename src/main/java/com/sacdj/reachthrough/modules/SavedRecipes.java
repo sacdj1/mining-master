@@ -117,9 +117,19 @@ public final class SavedRecipes {
         Saved(String name, ItemStack output, ItemStack[] grid, boolean pinned) {
             this.name = name;
             this.output = output;
+            // the recipe menu fills empty cells with a blank pane (no name, tooltip hidden): that's not an ingredient
+            for (int i = 0; i < grid.length; i++) if (filler(grid[i])) grid[i] = ItemStack.EMPTY;
             this.grid = grid;
             this.pinned = pinned;
         }
+    }
+
+    /** A menu's background piece: nothing, or a nameless item with its tooltip hidden (DF's glass panes). */
+    static boolean filler(ItemStack st) {
+        if (st == null || st.isEmpty()) return true;
+        var td = st.get(net.minecraft.core.component.DataComponents.TOOLTIP_DISPLAY);
+        if (td != null && td.hideTooltip()) return true;
+        return st.getHoverName().getString().isBlank() && st.getItem().toString().contains("glass_pane");
     }
 
     private final List<Saved> saved = new ArrayList<>();
