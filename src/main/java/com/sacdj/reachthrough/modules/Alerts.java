@@ -220,6 +220,15 @@ public class Alerts extends Module {
         .defaultValue(true)
         .build());
 
+    private final Setting<Double> inventoryFullDelay = sgWhen.add(new DoubleSetting.Builder()
+        .name("inventory-full-delay")
+        .description("Seconds the inventory has to stay full before the alert (something filling it for a tick, then gone, doesn't count).")
+        .defaultValue(1.5)
+        .min(0)
+        .sliderRange(0, 10)
+        .visible(inventoryFull::get)
+        .build());
+
     private final Setting<Integer> inventoryFullCooldown = sgWhen.add(new IntSetting.Builder()
         .name("inventory-full-cooldown")
         .description("Seconds before the inventory-full alert can come again (it fills up again and again while you mine and sell). 0 = every time.")
@@ -286,6 +295,9 @@ public class Alerts extends Module {
     private boolean wasFull, haveBaseline, wasOnCooldown;
     /** When the inventory-full alert last went off (inventory-full-cooldown). */
     private long fullAlertAt;
+    /** When the inventory became full (0 = it isn't), and whether this full stretch already alerted. */
+    private long fullSince;
+    private boolean fullAlerted;
     /** When the Processor last had something running (or when we started watching). */
     private long busyAt = System.currentTimeMillis(), idleRemindedAt;
     private boolean idleSilenced;
@@ -372,7 +384,12 @@ public class Alerts extends Module {
         boolean full = true;
         for (int i = 0; i < 36; i++) if (inv.getItem(i).isEmpty()) { full = false; break; }
         long now = System.currentTimeMillis();
-        if (full && !wasFull && now - fullAlertAt >= inventoryFullCooldown.get() * 1000L) {
+        if (!full) { fullSince = 0; fullAlerted = false; }
+        else if (fullSince == 0) fullSince = now;
+        // full for a while (not just a tick), once per time it fills, and not again before the cooldown
+        if (full && !fullAlerted && now - fullSince >= (long) (inventoryFullDelay.get() * 1000)
+            && now - fullAlertAt >= inventoryFullCooldown.get() * 1000L) {
+            fullAlerted = true;
             fullAlertAt = now;
             fire("Inventory full", "No empty slots left", Items.CHEST);
         }
