@@ -350,14 +350,18 @@ public class ClearSlots extends Module {
     public static void drawHotbarMark(net.minecraft.client.gui.GuiGraphicsExtractor g, ItemStack stack, int x, int y) {
         ClearSlots cs = get();
         if (cs == null || !cs.isActive() || cs.showMarks.get() != MarkDisplay.Always || cs.mc.player == null) return;
-        Inventory inv = cs.mc.player.getInventory();
-        BitSet set = cs.clearSlots();
-        for (int i = 0; i < 9; i++) {
-            if (inv.getItem(i) == stack) { // this hotbar slot is being drawn
-                if (set.get(i)) cs.brackets(g, x, y);
-                return;
-            }
+        // Which hotbar slot this is, from where it's drawn (slot i's item sits at width/2 - 88 + 20i, the same height
+        // for all nine). Not from the item: every empty slot holds the same EMPTY stack, and marked slots are often empty.
+        int left = g.guiWidth() / 2 - 88;
+        int i = Math.floorDiv(x - left, 20);
+        if (i < 0 || i > 8 || x - left - i * 20 != 0) {
+            // not where we expect (another mod moved the hotbar): fall back to the item, which works for full slots
+            i = -1;
+            Inventory inv = cs.mc.player.getInventory();
+            if (!stack.isEmpty()) for (int k = 0; k < 9; k++) if (inv.getItem(k) == stack) { i = k; break; }
+            if (i < 0) return;
         }
+        if (cs.clearSlots().get(i)) cs.brackets(g, x, y);
     }
 
     /** Inventory HUD element: brackets on marked inventory slot invIndex (9-35) drawn at x, y (the item's corner), scaled. */
