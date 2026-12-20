@@ -6,6 +6,7 @@ import meteordevelopment.meteorclient.renderer.Renderer3D;
 import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.BlockListSetting;
 import meteordevelopment.meteorclient.settings.BoolSetting;
+import meteordevelopment.meteorclient.settings.DoubleSetting;
 import meteordevelopment.meteorclient.settings.ColorSetting;
 import meteordevelopment.meteorclient.settings.EnumSetting;
 import meteordevelopment.meteorclient.settings.IntSetting;
@@ -135,6 +136,16 @@ public class SnowBoots extends Module {
         .build()
     );
 
+    private final Setting<Double> faceOffset = sgRender.add(new DoubleSetting.Builder()
+        .name("face-offset")
+        .description("How far the box sits off the ground and the snow's surface, so its faces don't flicker against them (z-fighting) when drawn behind blocks.")
+        .defaultValue(0.004)
+        .min(0)
+        .sliderRange(0, 0.03)
+        .decimalPlaces(3)
+        .build()
+    );
+
     public SnowBoots() {
         super(ReachThroughAddon.CATEGORY, "snow-boots",
             "While you wear Snow Boots, shows the 3x3 around you where they put snow layers, and where there's snow already. Only on the Mining Masters plot.");
@@ -182,7 +193,9 @@ public class SnowBoots extends Module {
         BlockState here = mc.level.getBlockState(pos);
         boolean snow = showSnow.get() && snowBlocks.get().contains(here.getBlock());
         double h = here.getBlock() instanceof SnowLayerBlock ? here.getValue(SnowLayerBlock.LAYERS) / 8.0 : 0.125;
-        r.box(pos.getX(), pos.getY(), pos.getZ(), pos.getX() + 1, pos.getY() + h, pos.getZ() + 1,
+        // lifted off the ground, the top just above the snow, the sides just outside: no face shares a plane with a block's
+        double e = faceOffset.get();
+        r.box(pos.getX() - e, pos.getY() + e, pos.getZ() - e, pos.getX() + 1 + e, pos.getY() + h + e, pos.getZ() + 1 + e,
             snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get(), 0);
     }
 }

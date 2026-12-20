@@ -7,6 +7,7 @@ import meteordevelopment.meteorclient.renderer.ShapeMode;
 import meteordevelopment.meteorclient.settings.BlockListSetting;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.ColorSetting;
+import meteordevelopment.meteorclient.settings.DoubleSetting;
 import meteordevelopment.meteorclient.settings.EnumSetting;
 import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
@@ -86,6 +87,16 @@ public class Snowball extends Module {
     private final Setting<SettingColor> lineColor = sgArea.add(new ColorSetting.Builder()
         .name("line-color")
         .defaultValue(new SettingColor(150, 210, 255, 255))
+        .build()
+    );
+
+    private final Setting<Double> faceOffset = sgArea.add(new DoubleSetting.Builder()
+        .name("face-offset")
+        .description("How far the boxes sit outside the blocks, so their faces don't flicker against the blocks' own (z-fighting) when drawn behind blocks.")
+        .defaultValue(0.004)
+        .min(0)
+        .sliderRange(0, 0.03)
+        .decimalPlaces(3)
         .build()
     );
 
@@ -212,13 +223,19 @@ public class Snowball extends Module {
                 area++;
                 if (isSnow) snowCount++;
                 boolean snow = showSnow.get() && isSnow;
-                r.box(p, snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get(), 0);
+                box(r, p, snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get());
             }
         }
-        r.box(center, sideColor.get(), centerColor.get(), ShapeMode.Lines, 0);
+        box(r, center, sideColor.get(), centerColor.get(), ShapeMode.Lines);
         lastSnow = snowCount;
         lastArea = area;
         lastAt = System.currentTimeMillis();
+    }
+
+    /** The block's box, a hair bigger than the block, so no face shares a plane with the block's own. */
+    private void box(Renderer3D r, BlockPos p, SettingColor side, SettingColor line, ShapeMode mode) {
+        double e = faceOffset.get();
+        r.box(p.getX() - e, p.getY() - e, p.getZ() - e, p.getX() + 1 + e, p.getY() + 1 + e, p.getZ() + 1 + e, side, line, mode, 0);
     }
 
     @EventHandler
