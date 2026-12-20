@@ -220,6 +220,15 @@ public class Alerts extends Module {
         .defaultValue(true)
         .build());
 
+    private final Setting<Integer> inventoryFullCooldown = sgWhen.add(new IntSetting.Builder()
+        .name("inventory-full-cooldown")
+        .description("Seconds before the inventory-full alert can come again (it fills up again and again while you mine and sell). 0 = every time.")
+        .defaultValue(60)
+        .range(0, 3600)
+        .sliderRange(0, 300)
+        .visible(inventoryFull::get)
+        .build());
+
     private final Setting<Boolean> rareDrop = sgWhen.add(new BoolSetting.Builder()
         .name("rare-drop")
         .description("You picked up an item of min-rarity or rarer (not counting items you move in from menus).")
@@ -275,6 +284,8 @@ public class Alerts extends Module {
     private final Map<String, Long> jobLeft = new HashMap<>();
     private final Map<String, Integer> invCounts = new HashMap<>();
     private boolean wasFull, haveBaseline, wasOnCooldown;
+    /** When the inventory-full alert last went off (inventory-full-cooldown). */
+    private long fullAlertAt;
     /** When the Processor last had something running (or when we started watching). */
     private long busyAt = System.currentTimeMillis(), idleRemindedAt;
     private boolean idleSilenced;
@@ -360,7 +371,11 @@ public class Alerts extends Module {
         var inv = mc.player.getInventory();
         boolean full = true;
         for (int i = 0; i < 36; i++) if (inv.getItem(i).isEmpty()) { full = false; break; }
-        if (full && !wasFull) fire("Inventory full", "No empty slots left", Items.CHEST);
+        long now = System.currentTimeMillis();
+        if (full && !wasFull && now - fullAlertAt >= inventoryFullCooldown.get() * 1000L) {
+            fullAlertAt = now;
+            fire("Inventory full", "No empty slots left", Items.CHEST);
+        }
         wasFull = full;
     }
 
