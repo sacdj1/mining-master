@@ -117,6 +117,25 @@ public class MineArea extends Module {
         .build()
     );
 
+    /** Where the plot was (ServerInfo's plot shift) when the boxes were last moved: they follow it when it moves. */
+    private final Setting<Integer> boxesShiftX = sgGeneral.add(new IntSetting.Builder()
+        .name("boxes-plot-shift-x")
+        .description("Internal: the plot shift the boxes are at.")
+        .defaultValue(0)
+        .range(-100000000, 100000000)
+        .visible(() -> false)
+        .build()
+    );
+
+    private final Setting<Integer> boxesShiftZ = sgGeneral.add(new IntSetting.Builder()
+        .name("boxes-plot-shift-z")
+        .description("Internal: the plot shift the boxes are at.")
+        .defaultValue(0)
+        .range(-100000000, 100000000)
+        .visible(() -> false)
+        .build()
+    );
+
     /** Pre-areas storage (one box per line). Read once, migrated into areas, then emptied. */
     private final Setting<List<String>> legacyBoxes = sgGeneral.add(new StringListSetting.Builder()
         .name("boxes")
@@ -598,12 +617,31 @@ public class MineArea extends Module {
             legacyBoxes.set(new ArrayList<>());
             store(merged);
         }
+        followPlot();
         List<String> raw = areasSetting.get();
         if (!raw.equals(parsedFrom)) {
             parsed = areasFromRaw(raw);
             parsedFrom = new ArrayList<>(raw);
         }
         return parsed;
+    }
+
+    /** The plot moved (ServerInfo noticed): move the boxes on it with it, by the same whole steps. */
+    private void followPlot() {
+        int sx = com.sacdj.reachthrough.ServerInfo.plotShiftX(), sz = com.sacdj.reachthrough.ServerInfo.plotShiftZ();
+        int dx = sx - boxesShiftX.get(), dz = sz - boxesShiftZ.get();
+        if (dx == 0 && dz == 0) return;
+        List<Area> list = areasFromRaw(areasSetting.get());
+        int moved = 0;
+        for (Area a : list) for (Box b : a.boxes) {
+            if (b.c1 != null) b.c1 = b.c1.offset(dx, 0, dz);
+            if (b.c2 != null) b.c2 = b.c2.offset(dx, 0, dz);
+            moved++;
+        }
+        boxesShiftX.set(sx);
+        boxesShiftZ.set(sz);
+        store(list);
+        if (moved > 0) Notices.info(this, "The Mining Masters plot moved %+d X %+d Z: moved your %d box%s with it.", dx, dz, moved, moved == 1 ? "" : "es");
     }
 
     private static List<Area> areasFromRaw(List<String> raw) {
