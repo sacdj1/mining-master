@@ -52,6 +52,7 @@ public class ReachThroughAddon extends MeteorAddon {
         Modules.get().add(new com.sacdj.reachthrough.modules.ItemGlow());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.KeyConflictsCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.BlockCommand());
+        meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.GuardCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.SnapshotCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.HornCommand());
         meteordevelopment.meteorclient.commands.Commands.add(new com.sacdj.reachthrough.commands.MuseumCommand());

@@ -85,6 +85,15 @@ public class BlockGuard extends Module {
         Notices.overlay(this, b.getName().getString() + (add ? " can be broken" : " removed from the list"));
     }
 
+    /** A copy of the breakable-blocks list (for .guard). */
+    public List<Block> blocks() {
+        return new ArrayList<>(allowed.get());
+    }
+
+    public void setBlocks(List<Block> blocks) {
+        allowed.set(new ArrayList<>(blocks));
+    }
+
     // ---- queries used by other code (same shape as Layer / Line Guard)
 
     /** True if Block Guard is on and this block isn't in the list. */
