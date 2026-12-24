@@ -110,6 +110,7 @@ public class ItemInfo extends Module {
         final Setting<Display> display;
         final Setting<Keybind> key;
         final Setting<KeyMode> keyMode;
+        final Setting<Boolean> onlyNew;
         Setting<Anchor> anchor;
         Setting<Integer> line;
         Setting<Double> scale;
@@ -121,6 +122,7 @@ public class ItemInfo extends Module {
 
         Element(String groupName, String id, String what, Display d, boolean positioned, Anchor a, int ln, ColorMode cm, SettingColor c, SettingColor c2, int defAlpha) {
             group = settings.createGroup(groupName);
+            elements.add(this);
             display = group.add(new EnumSetting.Builder<Display>()
                 .name(id + "-display")
                 .description(what + " Always, OnKeypress (see " + id + "-key) or Off.")
@@ -137,6 +139,12 @@ public class ItemInfo extends Module {
                 .description("Hold = only while the key is down. Toggle = press to show, press again to hide.")
                 .defaultValue(KeyMode.Hold)
                 .visible(() -> display.get() == Display.OnKeypress)
+                .build());
+            onlyNew = group.add(new BoolSetting.Builder()
+                .name(id + "-only-new")
+                .description("Only on items you picked up recently (see the New Items group).")
+                .defaultValue(false)
+                .visible(this::on)
                 .build());
             if (positioned) {
                 anchor = group.add(new EnumSetting.Builder<Anchor>()
@@ -201,6 +209,7 @@ public class ItemInfo extends Module {
         boolean on() { return display.get() != Display.Off; }
 
         boolean shown() {
+            if (onlyNew.get() && !fresh) return false;
             if (forcedOn(display.get())) return true;
             return switch (display.get()) {
                 case Always -> true;
@@ -243,6 +252,10 @@ public class ItemInfo extends Module {
     // ------------------------------------------------------------------ General
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
+    /** Every mark / tint (filled in by the Element constructor), for only-new. */
+    private final List<Element> elements = new ArrayList<>();
+    /** While drawing one item: is it new (picked up recently)? Elements with only-new hide when it isn't. */
+    private boolean fresh = true;
 
     public enum ShowAllAffects { Everything, OnKeypressOnly }
 
@@ -425,6 +438,30 @@ public class ItemInfo extends Module {
         .defaultValue(10)
         .range(1, 10)
         .sliderRange(1, 10)
+        .build());
+
+    // ------------------------------------------------------------------ New Items
+
+    private final SettingGroup sgNew = settings.createGroup("New Items");
+
+    private final Setting<Integer> newSeconds = sgNew.add(new IntSetting.Builder()
+        .name("new-for-seconds")
+        .description("For marks with only-new on: how long an item you picked up counts as new. 0 = until you hover it.")
+        .defaultValue(60)
+        .range(0, 3600)
+        .sliderRange(0, 600)
+        .build());
+
+    private final Setting<Boolean> newClearOnHover = sgNew.add(new BoolSetting.Builder()
+        .name("new-until-hovered")
+        .description("Hovering an item in your inventory makes it old right away.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> newCountMore = sgNew.add(new BoolSetting.Builder()
+        .name("more-counts-as-new")
+        .description("Getting more of an item you already had makes it new too (off = only kinds you didn't have).")
+        .defaultValue(true)
         .build());
 
     // ------------------------------------------------------------------ Elements
@@ -1184,6 +1221,7 @@ public class ItemInfo extends Module {
     private void onTick(TickEvent.Post event) {
         if (mc.player == null) return;
         tickFind();
+        if (anyOnlyNew()) com.sacdj.reachthrough.NewItems.tick(newSeconds.get() * 1000L, newCountMore.get(), newClearOnHover.get());
         com.sacdj.reachthrough.ItemWorth.tick();
         com.sacdj.reachthrough.ItemLooks.tick();
         loadMuseum();
@@ -1606,6 +1644,16 @@ public class ItemInfo extends Module {
         if (m.isActive()) m.drawFind(g, slot);
     }
 
+    private boolean anyOnlyNew() {
+        for (Element e : elements) if (e.onlyNew.get() && e.on()) return true;
+        return false;
+    }
+
+    /** New enough for only-new marks (always true when no mark uses only-new, so nothing is looked up). */
+    private boolean isFresh(ItemStack stack) {
+        return !anyOnlyNew() || com.sacdj.reachthrough.NewItems.isNew(stack);
+    }
+
     private boolean rarityOk(Df d) {
         return d == null || (d.rarity >= minRarity.get() && (maxRarity.get() >= 10 || d.rarity <= maxRarity.get()));
     }
@@ -1639,6 +1687,7 @@ public class ItemInfo extends Module {
         if (com.sacdj.reachthrough.ItemSearch.hides(stack)) return;
         Cached c = m.cached(stack);
         if (!m.rarityOk(c.df)) return;
+        m.fresh = m.isFresh(stack);
         if (m.background.shown()) {
             Integer item = null;
             boolean tint = false;
@@ -1667,6 +1716,7 @@ public class ItemInfo extends Module {
         if (onlyUpgrade && m.cached(stack).upgrade == null && m.cached(stack).museum == null) return;
         if (com.sacdj.reachthrough.ItemSearch.hides(stack)) return; // .items search on: only matches keep their marks
         Cached c = m.cached(stack);
+        m.fresh = m.isFresh(stack);
         List<Mark> marks = new ArrayList<>(c.rules.size() + 7);
         if (m.custom.shown() && !onlyUpgrade) {
             float cs = m.overrideScale.get() ? m.overrideScaleValue.get().floatValue() : m.customScale.get().floatValue();
