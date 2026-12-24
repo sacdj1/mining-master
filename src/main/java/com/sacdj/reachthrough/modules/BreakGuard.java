@@ -24,6 +24,20 @@ import net.minecraft.world.level.block.state.BlockState;
 public class BreakGuard extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 
+    public enum ListMode { Whitelist, Blacklist }
+
+    private final Setting<ListMode> listMode = sgGeneral.add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<ListMode>()
+        .name("list-mode")
+        .description("Whitelist = Break Guard ignores the listed blocks (they never count and can always be broken). Blacklist = it only applies to the listed blocks.")
+        .defaultValue(ListMode.Whitelist)
+        .build());
+
+    private final Setting<java.util.List<net.minecraft.world.level.block.Block>> list = sgGeneral.add(new meteordevelopment.meteorclient.settings.BlockListSetting.Builder()
+        .name("blocks")
+        .description("Whitelist: blocks Break Guard ignores. Blacklist: the only blocks it applies to.")
+        .defaultValue(new java.util.ArrayList<>())
+        .build());
+
     private final Setting<Boolean> noSwing = sgGeneral.add(new BoolSetting.Builder()
         .name("no-swing-after-break")
         .description("After the block breaks, holding attack does nothing at all (no arm swing), instead of just not breaking.")
@@ -52,6 +66,11 @@ public class BreakGuard extends Module {
         return g != null && g.isActive() ? g : null;
     }
 
+    /** A block Break Guard leaves alone: breaking it doesn't count, and it can always be broken. */
+    private boolean ignored(net.minecraft.world.level.block.Block b) {
+        return listMode.get() == ListMode.Whitelist ? list.get().contains(b) : !list.get().contains(b);
+    }
+
     private boolean attackHeld() {
         return mc.options != null && mc.options.keyAttack.isDown();
     }
@@ -66,8 +85,11 @@ public class BreakGuard extends Module {
         if (done) return;
         // The block we were breaking is gone (or turned into something else): that was this press's one block.
         if (target != null && mc.level.getBlockState(target).getBlock() != targetState.getBlock()) {
-            done = true;
-            return;
+            if (!ignored(targetState.getBlock())) {
+                done = true; // an ignored block doesn't use up this press
+                return;
+            }
+            target = null;
         }
         // Otherwise follow the block under the crosshair: that's the one this press is breaking.
         if (mc.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
@@ -86,7 +108,7 @@ public class BreakGuard extends Module {
     /** True if Break Guard is on, attack is held and this press already broke its block. */
     public static boolean blocksBreaking(BlockPos pos) {
         BreakGuard g = instance();
-        return g != null && pos != null && g.done && g.attackHeld();
+        return g != null && pos != null && g.done && g.attackHeld() && g.mc.level != null && !g.ignored(g.mc.level.getBlockState(pos).getBlock());
     }
 
     /** True if a left-click on this block should be swallowed entirely (no swing). */
