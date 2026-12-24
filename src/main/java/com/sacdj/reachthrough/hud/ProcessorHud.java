@@ -53,8 +53,15 @@ public class ProcessorHud extends HudElement {
 
     private final Setting<Boolean> hideWhenNone = sgGeneral.add(new BoolSetting.Builder()
         .name("hide-when-no-jobs")
-        .description("Show nothing when there are no jobs (still shown in the HUD editor).")
+        .description("Show nothing when no job is running (still shown in the HUD editor). Finished jobs waiting to be collected don't count unless finished-jobs-count is on.")
         .defaultValue(false)
+        .build());
+
+    private final Setting<Boolean> finishedCount = sgGeneral.add(new BoolSetting.Builder()
+        .name("finished-jobs-count")
+        .description("With hide-when-no-jobs: finished jobs (not collected yet) keep the HUD showing too.")
+        .defaultValue(false)
+        .visible(hideWhenNone::get)
         .build());
 
     private final Setting<Boolean> shadow = sgGeneral.add(new BoolSetting.Builder()
@@ -84,6 +91,7 @@ public class ProcessorHud extends HudElement {
             return;
         }
         List<ProcessorBars.JobView> jobs = ProcessorBars.lastSeen();
+        if (hideWhenNone.get() && !isInEditor() && !finishedCount.get() && jobs.stream().noneMatch(j -> j.left() > 0)) { setSize(0, 0); return; }
         if (jobs.isEmpty()) {
             if (hideWhenNone.get() && !isInEditor()) { setSize(0, 0); return; }
             rows.text("Processor: no jobs", StatusHud.OFF);
