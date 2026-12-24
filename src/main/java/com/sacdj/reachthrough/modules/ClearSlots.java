@@ -11,6 +11,7 @@ import meteordevelopment.meteorclient.utils.render.color.SettingColor;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -70,8 +71,8 @@ public class ClearSlots extends Module {
 
     private final Setting<Integer> delay = sgGeneral.add(new IntSetting.Builder()
         .name("delay")
-        .description("Ticks between moves (one item per move).")
-        .defaultValue(2)
+        .description("Ticks between moves (one stack per move). 0 = a move every tick.")
+        .defaultValue(1)
         .range(0, 40)
         .sliderRange(0, 20)
         .build()
@@ -103,6 +104,13 @@ public class ClearSlots extends Module {
     private final Setting<List<String>> holdNames = sgHold.add(new StringListSetting.Builder()
         .name("hold-names")
         .description("Items whose name contains any of these (any case) stay where they are. Start with re: for a regex, e.g. re:pickaxe|drill")
+        .defaultValue(new ArrayList<>())
+        .build()
+    );
+
+    private final Setting<List<String>> holdIds = sgHold.add(new StringListSetting.Builder()
+        .name("hold-ids")
+        .description("DiamondFire item ids (hypercube:id, e.g. compressed_perfect_ruby) that stay where they are. Steadier than names.")
         .defaultValue(new ArrayList<>())
         .build()
     );
@@ -159,6 +167,10 @@ public class ClearSlots extends Module {
     private int lastSlot = -1;
     private ItemStack lastStack = ItemStack.EMPTY;
     private final int[] fails = new int[36];
+    /** Per slot: when we last moved this exact stack out of it (a stack that comes back soon after counts as put back). */
+    private final long[] movedAt = new long[36];
+    private final ItemStack[] movedStack = new ItemStack[36];
+    private final int[] putBack = new int[36];
     /** Slots the server keeps refilling (a plot that blocks inventory clicks): left alone until their item changes. */
     private final java.util.Map<Integer, ItemStack> stuck = new java.util.HashMap<>();
 
@@ -192,15 +204,46 @@ public class ClearSlots extends Module {
         }
     }
 
-    private int freeSlot(Inventory inv, BitSet keep) {
-        int[] order = switch (moveTo.get()) {
+    private int[] order() {
+        return switch (moveTo.get()) {
             case InventoryFirst -> range(9, 36, 0, 9);
             case HotbarFirst -> range(0, 9, 9, 36);
             case InventoryOnly -> range(9, 36, 0, 0);
             case HotbarOnly -> range(0, 9, 0, 0);
         };
+    }
+
+    /** Where slot from's stack goes: first a matching stack that has room (so no free slot is used up), then a free slot. */
+    private int target(Inventory inv, BitSet keep, int from, ItemStack stack) {
+        int[] order = order();
+        for (int i : order) {
+            ItemStack s = inv.getItem(i);
+            if (i != from && !keep.get(i) && !s.isEmpty() && s.getCount() < s.getMaxStackSize() && ItemStack.isSameItemSameComponents(s, stack)) return i;
+        }
         for (int i : order) if (!keep.get(i) && inv.getItem(i).isEmpty()) return i;
         return -1;
+    }
+
+    /** Inventory index (0-8 hotbar, 9-35 main) -> slot number in the player's inventory menu. */
+    private static int menuSlot(int i) {
+        return i < 9 ? 36 + i : i;
+    }
+
+    /**
+     * Moves inventory slot from to slot to in as few clicks as it can: one number-key swap when either side is a hotbar
+     * slot and the target is empty, else pick up, put down, and put any rest back.
+     */
+    private void move(Inventory inv, int from, int to) {
+        var menu = mc.player.inventoryMenu;
+        int id = menu.containerId;
+        boolean empty = inv.getItem(to).isEmpty();
+        if (empty && from < 9) mc.gameMode.handleContainerInput(id, menuSlot(to), from, ContainerInput.SWAP, mc.player);
+        else if (empty && to < 9) mc.gameMode.handleContainerInput(id, menuSlot(from), to, ContainerInput.SWAP, mc.player);
+        else {
+            mc.gameMode.handleContainerInput(id, menuSlot(from), 0, ContainerInput.PICKUP, mc.player);
+            mc.gameMode.handleContainerInput(id, menuSlot(to), 0, ContainerInput.PICKUP, mc.player);
+            if (!menu.getCarried().isEmpty()) mc.gameMode.handleContainerInput(id, menuSlot(from), 0, ContainerInput.PICKUP, mc.player);
+        }
     }
 
     private static int[] range(int a, int b, int c, int d) {
@@ -218,7 +261,7 @@ public class ClearSlots extends Module {
     }
 
     private boolean held(ItemStack stack) {
-        if (holdItems.get().contains(stack.getItem()) || nameMatches(keepRegex.get(), stack)) return true;
+        if (holdItems.get().contains(stack.getItem()) || nameMatches(keepRegex.get(), stack) || com.sacdj.reachthrough.ItemIds.listed(stack, holdIds.get())) return true;
         String name = stack.getHoverName().getString();
         String low = name.toLowerCase(java.util.Locale.ROOT);
         for (String n : holdNames.get()) {
@@ -261,9 +304,21 @@ public class ClearSlots extends Module {
                 stuck.remove(i); // something else is in it now: try again
             }
             if (stack.isEmpty() || held(stack)) continue;
-            int to = freeSlot(inv, keep);
+            // The same stack back in the slot soon after we moved it: the server put it back (its answer can come after
+            // the next tick's check above, with a short delay). Twice in a row = leave the slot alone.
+            long now = System.currentTimeMillis();
+            if (movedStack[i] != null && now - movedAt[i] < 2000 && ItemStack.matches(stack, movedStack[i])) {
+                if (++putBack[i] >= 2) {
+                    stuck.put(i, stack.copy());
+                    putBack[i] = 0;
+                    movedStack[i] = null;
+                    if (chat.get() != ChatOutput.Nothing) Notices.warn(this, "Leaving slot %d alone: the server keeps putting %s back.", i + 1, stack.getHoverName().getString());
+                    continue;
+                }
+            } else putBack[i] = 0;
+            int to = target(inv, keep, i, stack);
             if (to >= 0) {
-                InvUtils.move().from(i).to(to);
+                move(inv, i, to);
             } else if (drop.get() && !nameMatches(neverDropRegex.get(), stack)) {
                 if (chat.get() == ChatOutput.All) Notices.info(this, "Dropped %s x%d from slot %d (no free slot).", stack.getHoverName().getString(), stack.getCount(), i + 1);
                 InvUtils.drop().slot(i);
@@ -272,7 +327,9 @@ public class ClearSlots extends Module {
             }
             lastSlot = i;
             lastStack = stack.copy();
-            wait = Math.max(2, delay.get()); // give the server time to answer before the next click
+            movedAt[i] = now;
+            movedStack[i] = stack.copy();
+            wait = delay.get();
             return;
         }
         pass = false; // nothing (more) to do: the keypress pass is over

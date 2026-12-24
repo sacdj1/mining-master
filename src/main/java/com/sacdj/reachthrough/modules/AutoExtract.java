@@ -62,6 +62,15 @@ public class AutoExtract extends Module {
         .build()
     );
 
+    private final Setting<Integer> perTick = sgGeneral.add(new IntSetting.Builder()
+        .name("stacks-per-move")
+        .description("How many stacks each move takes.")
+        .defaultValue(1)
+        .range(1, 27)
+        .sliderRange(1, 9)
+        .build()
+    );
+
     private final Setting<String> skipTitles = sgGeneral.add(new StringSetting.Builder()
         .name("skip-menu-titles")
         .description("Never take from menus whose title matches this regex (server menus that look like chests).")
@@ -72,6 +81,13 @@ public class AutoExtract extends Module {
     private final Setting<List<Item>> itemBlacklist = sgBlacklist.add(new ItemListSetting.Builder()
         .name("items")
         .description("Item types to leave in the chest.")
+        .defaultValue(new ArrayList<>())
+        .build()
+    );
+
+    private final Setting<List<String>> idBlacklist = sgBlacklist.add(new StringListSetting.Builder()
+        .name("ids")
+        .description("DiamondFire item ids (hypercube:id, e.g. compressed_perfect_ruby) to leave in the chest. Steadier than names.")
         .defaultValue(new ArrayList<>())
         .build()
     );
@@ -151,10 +167,12 @@ public class AutoExtract extends Module {
         if (wait > 0) { wait--; return; }
         var pinv = mc.player.getInventory();
         int id = scr.getMenu().containerId;
-        do {
+        int budget = delay.get() == 0 ? Integer.MAX_VALUE : perTick.get();
+        for (int n = 0; n < budget; n++) {
+            // the next wanted stack that has room in your inventory (one that doesn't fit is skipped, not waited on)
             Slot next = null;
             for (Slot sl : scr.getMenu().slots) {
-                if (sl.container == pinv || !sl.hasItem() || !wanted(sl.getItem())) continue;
+                if (sl.container == pinv || !sl.hasItem() || !wanted(sl.getItem()) || !fits(pinv, sl.getItem())) continue;
                 next = sl;
                 break;
             }
@@ -164,12 +182,21 @@ public class AutoExtract extends Module {
             ItemStack after = next.getItem();
             if (!after.isEmpty() && ItemStack.isSameItemSameComponents(before, after) && after.getCount() == before.getCount()) failStreak++;
             else failStreak = 0;
-        } while (false);
+        }
         wait = Math.max(1, delay.get() - 1 + rng.nextInt(3) - 1);
     }
 
+    /** Room for at least part of this stack: a free slot, or a matching stack that isn't full. */
+    private static boolean fits(net.minecraft.world.entity.player.Inventory inv, ItemStack st) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = inv.getItem(i);
+            if (s.isEmpty() || (s.getCount() < s.getMaxStackSize() && ItemStack.isSameItemSameComponents(s, st))) return true;
+        }
+        return false;
+    }
+
     private boolean wanted(ItemStack st) {
-        boolean listed = itemBlacklist.get().contains(st.getItem());
+        boolean listed = itemBlacklist.get().contains(st.getItem()) || com.sacdj.reachthrough.ItemIds.listed(st, idBlacklist.get());
         if (!listed) {
             String name = st.getHoverName().getString();
             String low = name.toLowerCase(Locale.ROOT);
