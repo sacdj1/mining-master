@@ -55,6 +55,7 @@ public class ActivationWatchdog {
         GuiColors.install();
         DefaultOn.tick();
         OnlyOnPlot.tick();
+        ModuleMarks.tick();
         StarterConfig.tick();
         InventoryTweaksLimits.tick();
         PublicTweaks.tick();
