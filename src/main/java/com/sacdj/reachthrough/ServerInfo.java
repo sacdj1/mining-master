@@ -67,11 +67,11 @@ public final class ServerInfo {
     // fake, unlike the sidebar text or the tab list. Plot features only count once it says Mining Masters.
     private static final java.util.Set<Long> PLOT_IDS = java.util.Set.of(207030L); // Mining Masters: New World
     private static final String PLOT_OWNER = "Synfall";
-    private static final Pattern LOCATE = Pattern.compile("(?s)(\\w+) is currently (\\w+) on:\\s*(?:\\n)?\\s*\u2192\\s*(.*?)\\[(\\d+)\\].*?Owner:\\s*(\\w+)");
-    private static volatile boolean verified;
-    private static Object verifiedLevel;
-    private static long askedAt;
-    private static int asks;
+    private static final Pattern LOCATE = Pattern.compile("(?s)(\\w+) (?:is|are) currently (\\w+) on:\\s*(?:\\n)?\\s*\u2192\\s*(.*?)\\[(\\d+)\\].*?Owner:\\s*(\\w+)");
+    /** NONE: not asked this visit yet. ASKED: waiting. OK / NOT_MM: DiamondFire answered. NO_ANSWER: none came, the usual check counts. */
+    private enum Check { NONE, ASKED, OK, NOT_MM, NO_ANSWER }
+    private static volatile Check check = Check.NONE;
+    private static long claimAt, askedAt;
     private static boolean plotCache, newWorldCache;
     private static String lastLogged = "";
 
@@ -101,28 +101,26 @@ public final class ServerInfo {
         boolean named = (sidebar + "\n" + tabHeader + "\n" + tabFooter).toLowerCase(Locale.ROOT).contains("mining masters");
         loadShift();
         boolean here = Math.abs(mc.player.getX() - PLOT_X - shiftX) <= PLOT_RADIUS && Math.abs(mc.player.getZ() - PLOT_Z - shiftZ) <= PLOT_RADIUS;
-        if (mc.level != verifiedLevel) { // new world (joined a plot, or rejoined): check again
-            verifiedLevel = mc.level;
-            verified = false;
-            asks = 0;
-            askedAt = now;
-        }
-        if (named && !here && verified) { // only a confirmed plot may move Mine Area
+        if (named && !here && confirmed()) { // only a confirmed plot may move Mine Area
             followPlot(mc);
             here = Math.abs(mc.player.getX() - PLOT_X - shiftX) <= PLOT_RADIUS && Math.abs(mc.player.getZ() - PLOT_Z - shiftZ) <= PLOT_RADIUS;
         }
         newWorldCache = here;
         // The sidebar can blink out while a world loads: hold a yes for a few seconds.
         if (named || here) plotUntil = now + 3000;
+        boolean was = plotCache;
         plotCache = now < plotUntil;
-        if (!plotCache) {
-            verified = false;
-            asks = 0;
-        } else if (!verified && asks < 4 && now - askedAt > (asks == 0 ? 1500 : 10000)) {
+        if (!plotCache) check = Check.NONE; // left: the next visit asks again
+        else if (!was) claimAt = now;
+        // One /locate per visit, never more: sent 1.5 s after you arrive. No answer in 10 s = trust the usual check.
+        if (plotCache && check == Check.NONE && now - claimAt > 1500) {
+            check = Check.ASKED;
             askedAt = now;
-            asks++;
             mc.getConnection().sendCommand("locate " + mc.player.getName().getString());
-            LOG.info("Mining Masters plot: asking /locate to confirm (try {})", asks);
+            LOG.info("Mining Masters plot: asking /locate once to confirm");
+        } else if (check == Check.ASKED && now - askedAt > 10000) {
+            check = Check.NO_ANSWER;
+            LOG.info("Mining Masters plot: no /locate answer, going by the sidebar / position");
         }
 
         String log = plotCache + " | named=" + named + " here=" + here + " | sidebar=\"" + sidebar.strip() + "\"";
@@ -130,18 +128,22 @@ public final class ServerInfo {
             lastLogged = log;
             LOG.info("On Mining Masters plot: {} | at {} {}", log, (long) mc.player.getX(), (long) mc.player.getZ());
         }
-        return plotCache && verified;
+        return plotCache && confirmed();
+    }
+
+    private static boolean confirmed() {
+        return check == Check.OK || check == Check.NO_ANSWER;
     }
 
     /** The sidebar / spot say Mining Masters and the /locate answer is still on its way (don't pause anything yet). */
     public static boolean plotPending() {
         onPlot();
-        return plotCache && !verified && (asks == 0 || (asks < 4 && System.currentTimeMillis() - askedAt < 15000));
+        return plotCache && (check == Check.NONE || check == Check.ASKED);
     }
 
-    /** True once /locate has confirmed this is the Mining Masters plot (since you joined this world). */
+    /** True once /locate has confirmed this is the Mining Masters plot (this visit). */
     public static boolean plotConfirmed() {
-        return verified;
+        return check == Check.OK;
     }
 
     /**
@@ -150,17 +152,18 @@ public final class ServerInfo {
      */
     public static boolean onChat(String text) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || !text.contains(" is currently ")) return false;
+        if (mc.player == null || !text.contains(" currently ")) return false;
         java.util.regex.Matcher m = LOCATE.matcher(text);
-        if (!m.find() || !m.group(1).equalsIgnoreCase(mc.player.getName().getString())) return false;
+        // About yourself DiamondFire says "You are currently ...", about others "<name> is currently ..."
+        if (!m.find() || !(m.group(1).equals("You") || m.group(1).equalsIgnoreCase(mc.player.getName().getString()))) return false;
+        boolean ours = check == Check.ASKED;
         long id = Long.parseLong(m.group(4));
         String name = m.group(3).strip(), owner = m.group(5);
         boolean ok = PLOT_IDS.contains(id) || (owner.equalsIgnoreCase(PLOT_OWNER) && name.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").contains("mining masters"));
-        verified = ok;
-        verifiedLevel = mc.level;
+        check = ok ? Check.OK : Check.NOT_MM;
         checkedAt = 0; // re-evaluate onPlot() right away
         LOG.info("/locate: plot {} \"{}\" by {} -> {}", id, name, owner, ok ? "Mining Masters confirmed" : "not Mining Masters: plot features stay off");
-        return System.currentTimeMillis() - askedAt < 15000 && asks > 0;
+        return ours; // hide only the answer to our own /locate, not one you typed
     }
 
     /**
