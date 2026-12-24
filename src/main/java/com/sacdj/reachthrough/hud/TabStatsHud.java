@@ -1,0 +1,137 @@
+package com.sacdj.reachthrough.hud;
+
+import com.sacdj.reachthrough.ServerInfo;
+import meteordevelopment.meteorclient.settings.BoolSetting;
+import meteordevelopment.meteorclient.settings.ColorSetting;
+import meteordevelopment.meteorclient.settings.DoubleSetting;
+import meteordevelopment.meteorclient.settings.Setting;
+import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.settings.StringListSetting;
+import meteordevelopment.meteorclient.systems.hud.HudElement;
+import meteordevelopment.meteorclient.systems.hud.HudElementInfo;
+import meteordevelopment.meteorclient.systems.hud.HudRenderer;
+import meteordevelopment.meteorclient.utils.render.color.SettingColor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.PlayerInfo;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Tab List Stats: your stats from the tab list (Break Power, Break Speed, Luck...) on screen, so you don't have to
+ * hold Tab. Read from the tab list's header, footer and rows; each stat is "its name, then its number".
+ */
+public class TabStatsHud extends HudElement {
+    public static final HudElementInfo<TabStatsHud> INFO = new HudElementInfo<>(StatusHud.GROUP, "tab-stats",
+        "Your stats from the tab list (Break Power, Break Speed, Luck...) without holding Tab.", TabStatsHud::new);
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Mining Master");
+
+    private final SettingGroup sgGeneral = settings.getDefaultGroup();
+
+    private final Setting<List<String>> stats = sgGeneral.add(new StringListSetting.Builder()
+        .name("stats")
+        .description("The stats to show, by their name in the tab list (any case). Each is read as its name followed by its number.")
+        .defaultValue(List.of("Break Power", "Break Speed", "Luck"))
+        .onChanged(v -> patterns = null)
+        .build());
+
+    private final Setting<Boolean> showMissing = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-missing")
+        .description("Show a stat as \"?\" when the tab list doesn't have it (yet).")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<SettingColor> labelColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("label-color")
+        .defaultValue(new SettingColor(170, 170, 170))
+        .build());
+
+    private final Setting<SettingColor> valueColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("value-color")
+        .defaultValue(new SettingColor(255, 215, 80))
+        .build());
+
+    private final Setting<Boolean> shadow = sgGeneral.add(new BoolSetting.Builder()
+        .name("shadow")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Double> scale = sgGeneral.add(new DoubleSetting.Builder()
+        .name("scale")
+        .defaultValue(1)
+        .range(0.5, 3)
+        .sliderRange(0.5, 2)
+        .build());
+
+    private final Setting<meteordevelopment.meteorclient.systems.hud.Alignment> alignment = Rows.alignmentSetting(sgGeneral);
+
+    private Map<String, Pattern> patterns;
+    private final Map<String, String> last = new LinkedHashMap<>();
+    private long readAt;
+    private boolean dumped;
+
+    public TabStatsHud() {
+        super(INFO);
+    }
+
+    private Map<String, Pattern> patterns() {
+        if (patterns == null) {
+            patterns = new LinkedHashMap<>();
+            for (String s : stats.get()) {
+                if (s.isBlank()) continue;
+                // the name, a few non-digit characters (": ", " » ", an icon), then the number (with , . % + x)
+                patterns.put(s.strip(), Pattern.compile("(?i)" + Pattern.quote(s.strip()) + "[^\\d\\n+-]{0,6}([+-]?[\\d,]*\\.?\\d+\\s?(?:%|x)?)"));
+            }
+        }
+        return patterns;
+    }
+
+    /** All the tab list's text: header, footer and every row's shown name. */
+    private static String tabText() {
+        Minecraft mc = Minecraft.getInstance();
+        StringBuilder sb = new StringBuilder(ServerInfo.tabHeader).append('\n').append(ServerInfo.tabFooter);
+        if (mc.getConnection() != null) {
+            for (PlayerInfo p : mc.getConnection().getListedOnlinePlayers()) {
+                if (p.getTabListDisplayName() != null) sb.append('\n').append(p.getTabListDisplayName().getString());
+            }
+        }
+        return sb.toString();
+    }
+
+    /** Re-read twice a second. */
+    private void read() {
+        long now = System.currentTimeMillis();
+        if (now - readAt < 500) return;
+        readAt = now;
+        String text = tabText();
+        last.clear();
+        for (Map.Entry<String, Pattern> e : patterns().entrySet()) {
+            Matcher m = e.getValue().matcher(text);
+            if (m.find()) last.put(e.getKey(), m.group(1).strip());
+        }
+        // Nothing found while on the plot: write the tab list to the log once, so the format can be looked at.
+        if (last.isEmpty() && !dumped && ServerInfo.onPlot() && text.length() > 2) {
+            dumped = true;
+            LOG.info("Tab List Stats: none of {} found in the tab list:\n{}", stats.get(), text.toLowerCase(Locale.ROOT).length() > 4000 ? text.substring(0, 4000) : text);
+        }
+    }
+
+    @Override
+    public void render(HudRenderer renderer) {
+        read();
+        Rows rows = new Rows();
+        for (String name : patterns().keySet()) {
+            String v = last.get(name);
+            if (v == null && !showMissing.get()) continue;
+            rows.segments(List.of(new Rows.Seg(name + ": ", labelColor.get()), new Rows.Seg(v == null ? "?" : v, valueColor.get())));
+        }
+        if (isInEditor() && patterns().isEmpty()) rows.text("Tab List Stats", labelColor.get());
+        rows.draw(this, renderer, shadow.get(), scale.get(), alignment.get());
+    }
+}
