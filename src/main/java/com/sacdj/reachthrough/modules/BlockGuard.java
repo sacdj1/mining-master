@@ -27,6 +27,7 @@ import java.util.List;
  * left-click on one does nothing at all (no arm swing); right-clicks can be stopped too.
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class BlockGuard extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 

@@ -37,6 +37,7 @@ import java.util.List;
  * sidebar (scoreboard) title, or the tab list header/footer.
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class FallPreventer extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRules = settings.createGroup("Per Server / Game");

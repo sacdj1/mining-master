@@ -54,6 +54,7 @@ public class ActivationWatchdog {
         BreakIndicatorsNoEsp.tick();
         GuiColors.install();
         DefaultOn.tick();
+        OnlyOnPlot.tick();
         StarterConfig.tick();
         InventoryTweaksLimits.tick();
         PublicTweaks.tick();

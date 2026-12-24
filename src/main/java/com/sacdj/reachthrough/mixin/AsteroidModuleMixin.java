@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class AsteroidModuleMixin {
     @Inject(method = "activate(Z)V", at = @At("HEAD"), cancellable = true)
     private void reachthrough$blockLocked(boolean msg, CallbackInfo ci) {
-        if (Locks.isLocked((Module) (Object) this)) { ci.cancel(); return; }
+        if (Locks.isLocked((Module) (Object) this) || com.sacdj.reachthrough.OnlyOnPlot.holdBack((Module) (Object) this)) { ci.cancel(); return; }
         // Freecam only works on the Mining Masters plot.
         if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) {
             ci.cancel();
@@ -20,10 +20,16 @@ public abstract class AsteroidModuleMixin {
         }
     }
 
+    /** A module waiting for the plot (only-on-plot) saves as on. */
+    @Inject(method = "toTag", at = @At("RETURN"))
+    private void reachthrough$saveWaiting(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<net.minecraft.nbt.CompoundTag> cir) {
+        com.sacdj.reachthrough.OnlyOnPlot.save((Module) (Object) this, cir.getReturnValue());
+    }
+
     /** No "X toggled on/off" chat message for a locked module (its key bind or .toggle). */
     @Inject(method = "sendToggledMsg", at = @At("HEAD"), cancellable = true)
     private void reachthrough$noLockedMsg(CallbackInfo ci) {
-        if (Locks.isLocked((Module) (Object) this)) ci.cancel();
+        if (Locks.isLocked((Module) (Object) this) || com.sacdj.reachthrough.OnlyOnPlot.quiet()) ci.cancel();
         else if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) ci.cancel();
     }
 

@@ -33,6 +33,7 @@ import java.util.List;
  * right-click interaction with blocks. Applies to manual mining, PacketMine and other mining modules alike.
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class LayerGuard extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgAbove = settings.createGroup("Above");

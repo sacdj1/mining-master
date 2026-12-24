@@ -17,6 +17,7 @@ import java.util.Set;
  * Titles are changed in place (Module.title isn't final in Asteroid) and put back exactly as they were.
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.None)
 public class ModuleMarks extends Module {
     // Where each module works comes from its @Works annotation (every module has one; the build checks it).
 

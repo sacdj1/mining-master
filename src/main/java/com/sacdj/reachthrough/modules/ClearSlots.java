@@ -29,6 +29,7 @@ import java.util.regex.PatternSyntaxException;
  * Slot numbers: 1-9 = hotbar, 10-36 = inventory rows (top-left first).
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class ClearSlots extends Module {
     public enum MoveTo { InventoryFirst, HotbarFirst, InventoryOnly, HotbarOnly }
     public enum MarkDisplay { Off, InMenus, Always }

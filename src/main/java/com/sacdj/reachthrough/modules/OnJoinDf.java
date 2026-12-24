@@ -28,6 +28,7 @@ import java.util.regex.PatternSyntaxException;
  * anywhere but DiamondFire.
  */
 @Works(Works.Where.DiamondFire)
+@PlotSwitch(PlotSwitch.Mode.None)
 public class OnJoinDf extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 

@@ -45,6 +45,7 @@ import java.util.Map;
  * or a name (red, gold, aqua, lime, ...).
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class BlockHighlight extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgColor = settings.createGroup("Fill Colour");

@@ -68,6 +68,7 @@ public class ReachThroughAddon extends MeteorAddon {
         com.sacdj.reachthrough.hud.HudFreeMove.install();
         FreecamCollision.install();
         // Modules that show messages on their own get show-messages (and use the Warnings HUD).
+        OnlyOnPlot.install();
         Notices.install(com.sacdj.reachthrough.modules.ShovelGuard.class, com.sacdj.reachthrough.modules.BlockGuard.class,
             com.sacdj.reachthrough.modules.Extras.class, com.sacdj.reachthrough.modules.FallPreventer.class, com.sacdj.reachthrough.modules.DiscordRpc.class,
             com.sacdj.reachthrough.modules.LineGuard.class, com.sacdj.reachthrough.modules.GuiHelpers.class, com.sacdj.reachthrough.modules.ClearSlots.class,

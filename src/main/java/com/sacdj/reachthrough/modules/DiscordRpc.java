@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
  * progress while you're on the plot, and something plainer elsewhere. Uses Asteroid's bundled Discord IPC library.
  */
 @Works(Works.Where.MiningMasters)
+@PlotSwitch(PlotSwitch.Mode.Off)
 public class DiscordRpc extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgGame = settings.createGroup("Mining Masters");

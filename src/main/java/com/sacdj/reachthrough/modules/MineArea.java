@@ -56,6 +56,7 @@ import java.util.regex.Pattern;
  * Every change is written to disk immediately.
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class MineArea extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgRender = settings.createGroup("Render");

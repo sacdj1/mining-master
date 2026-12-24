@@ -22,6 +22,7 @@ import net.minecraft.client.multiplayer.resolver.ServerAddress;
  * module was already on when the game opened (turn it on, then it takes effect next launch).
  */
 @Works(Works.Where.MiningMasters)
+@PlotSwitch(PlotSwitch.Mode.None)
 public class AutoJoin extends Module {
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
 

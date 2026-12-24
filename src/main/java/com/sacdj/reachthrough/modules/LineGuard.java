@@ -30,6 +30,7 @@ import java.util.List;
  * direction. Facing = it always runs from your current column in the direction you look (snapped to N/E/S/W).
  */
 @Works(Works.Where.Anywhere)
+@PlotSwitch(PlotSwitch.Mode.On)
 public class LineGuard extends Module {
     public enum Mode { Locked, Facing }
 
