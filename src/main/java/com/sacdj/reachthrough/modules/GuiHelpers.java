@@ -519,6 +519,43 @@ public class GuiHelpers extends Module {
         .visible(() -> readBackpacks.get() && backpackHover.get())
         .build());
 
+    public enum PreviewShow { Always, OnKeypress }
+
+    public final Setting<PreviewShow> backpackHoverShow = sgBackpacks.add(new EnumSetting.Builder<PreviewShow>()
+        .name("backpack-hover-show")
+        .description("Always = every time you hover a backpack. OnKeypress = only while backpack-hover-key is held (Hold) or after pressing it (Toggle).")
+        .defaultValue(PreviewShow.Always)
+        .visible(() -> readBackpacks.get() && backpackHover.get())
+        .build());
+
+    public final Setting<Keybind> backpackHoverKey = sgBackpacks.add(new KeybindSetting.Builder()
+        .name("backpack-hover-key")
+        .description("Key for OnKeypress. Works with menus open.")
+        .defaultValue(Keybind.none())
+        .visible(() -> readBackpacks.get() && backpackHover.get() && backpackHoverShow.get() == PreviewShow.OnKeypress)
+        .build());
+
+    public final Setting<ItemInfo.KeyMode> backpackHoverKeyMode = sgBackpacks.add(new EnumSetting.Builder<ItemInfo.KeyMode>()
+        .name("backpack-hover-key-mode")
+        .description("Hold = only while the key is down. Toggle = press to show, press again to hide.")
+        .defaultValue(ItemInfo.KeyMode.Hold)
+        .visible(() -> readBackpacks.get() && backpackHover.get() && backpackHoverShow.get() == PreviewShow.OnKeypress)
+        .build());
+
+    private boolean previewToggled, previewKeyWasDown;
+
+    private boolean previewKeyDown() {
+        Keybind k = backpackHoverKey.get();
+        if (k == null || !k.isSet() || mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen) return false;
+        return k.isKey() ? com.mojang.blaze3d.platform.InputConstants.isKeyDown(k.getValue()) : k.isPressed();
+    }
+
+    /** The preview is wanted right now (backpack-hover-show). */
+    private boolean previewShown() {
+        if (backpackHoverShow.get() == PreviewShow.Always) return true;
+        return backpackHoverKeyMode.get() == ItemInfo.KeyMode.Hold ? previewKeyDown() : previewToggled;
+    }
+
     public final Setting<Boolean> backpackHoverBackgrounds = sgBackpacks.add(new BoolSetting.Builder()
         .name("backpack-hover-backgrounds")
         .description("Item Info's rarity background (and frames) behind each item in the hover preview, like in menus.")
@@ -528,7 +565,7 @@ public class GuiHelpers extends Module {
 
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGH)
     private void onBackpackTooltip(meteordevelopment.meteorclient.events.render.TooltipDataEvent event) {
-        if (event.tooltipData != null || event.itemStack == null || !readBackpacks.get() || !backpackHover.get()) return;
+        if (event.tooltipData != null || event.itemStack == null || !readBackpacks.get() || !backpackHover.get() || !previewShown()) return;
         var t = com.sacdj.reachthrough.Backpacks.hoverTooltip(event.itemStack, backpackHoverColumns.get());
         if (t != null) event.tooltipData = t;
     }
@@ -704,6 +741,9 @@ public class GuiHelpers extends Module {
 
     @EventHandler
     private void onTick(TickEvent.Post event) {
+        boolean pd = previewKeyDown(); // backpack preview Toggle key (checked every tick, menus open or not)
+        if (pd && !previewKeyWasDown) previewToggled = !previewToggled;
+        previewKeyWasDown = pd;
         if (craftingHelper.get()) SavedRecipes.INSTANCE.onTick(event);
         BrainTier.tick();
         // toggle keys outside menus (in menus the key goes through onKeyPressed / onMouseClicked)
