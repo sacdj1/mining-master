@@ -42,6 +42,10 @@ public final class Stations {
     private static long clickMs;
     private static Object lastScreen, learnedBook;
     private static long openedAt;
+    /** The Recipes book's station while you flip its pages: every page is the same book, so the same station. */
+    private static int bookKind = -1;
+    private static boolean pageFlip;
+    private static String lastTitle = "";
 
     public static final Object LISTENER = new Object() {
         @EventHandler
@@ -81,10 +85,13 @@ public final class Stations {
     /** Every tick (from ActivationWatchdog). */
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || !(mc.gui.screen() instanceof AbstractContainerScreen<?> scr)) { lastScreen = null; return; }
+        if (mc.player == null || !(mc.gui.screen() instanceof AbstractContainerScreen<?> scr)) { lastScreen = null; lastTitle = ""; return; }
         long now = System.currentTimeMillis();
         String title = plain(scr.getTitle().getString());
         if (scr != lastScreen) {
+            // another Recipes page straight after one, with no new click on a station: a page flip of the same book
+            pageFlip = title.equalsIgnoreCase("Recipes") && lastScreen != null && lastTitle.equalsIgnoreCase("Recipes")
+                && bookKind >= 0 && (clickAt == null || clickMs < openedAt);
             lastScreen = scr;
             openedAt = now;
             // Opened by clicking something: that spot decides the station. Coming back from its book (no click) keeps it.
@@ -93,6 +100,7 @@ public final class Stations {
                 current = spotKind(clickAt);
             }
         }
+        lastTitle = title;
         if (title.equalsIgnoreCase("Recipes") && scr != learnedBook && now - openedAt > 300) learnBook(scr);
     }
 
@@ -115,14 +123,28 @@ public final class Stations {
         if (names.isEmpty()) return; // not filled in yet
         learnedBook = scr;
         load();
-        int kind = -1;
+        int kind = pageFlip && bookKind < kinds.size() ? bookKind : -1;
         for (int i = 0; i < kinds.size() && kind < 0; i++) for (String n : names) if (kinds.get(i).contains(n)) { kind = i; break; }
         boolean changed = false;
         if (kind < 0) { kinds.add(new LinkedHashSet<>()); kind = kinds.size() - 1; changed = true; }
+        if (pageFlip) {
+            // a station learned from just this page before (pages used to count as books of their own): merge it in
+            for (int i = kinds.size() - 1; i >= 0; i--) {
+                if (i == kind || java.util.Collections.disjoint(kinds.get(i), names)) continue;
+                kinds.get(kind).addAll(kinds.get(i));
+                kinds.remove(i);
+                for (double[] s : spots) if ((int) s[3] == i) s[3] = kind; else if ((int) s[3] > i) s[3]--;
+                if (kind > i) kind--;
+                changed = true;
+            }
+            for (int i = spots.size() - 1; i > 0; i--) for (int j = 0; j < i; j++) // same spot twice after a merge
+                if (spots.get(i)[3] == spots.get(j)[3] && spots.get(i)[0] == spots.get(j)[0] && spots.get(i)[1] == spots.get(j)[1] && spots.get(i)[2] == spots.get(j)[2]) { spots.remove(i); break; }
+        }
         changed |= kinds.get(kind).addAll(names);
         // A recipe sits in one book only: take it out of any other.
         for (int i = 0; i < kinds.size(); i++) if (i != kind) changed |= kinds.get(i).removeAll(names);
         current = kind;
+        bookKind = kind;
         if (clickAt != null && spotKind(clickAt) != kind) {
             spots.removeIf(s -> clickAt.distanceToSqr(s[0], s[1], s[2]) <= 9);
             spots.add(new double[]{clickAt.x, clickAt.y, clickAt.z, kind});
