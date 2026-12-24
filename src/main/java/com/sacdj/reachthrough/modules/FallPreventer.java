@@ -46,8 +46,8 @@ public class FallPreventer extends Module {
 
     private final Setting<Check> check = sgGeneral.add(new EnumSetting.Builder<Check>()
         .name("check")
-        .description("Distance = block any drop longer than max-fall. Health = work out the fall damage (with the server's fall attributes) and block it only if it could kill you.")
-        .defaultValue(Check.Distance)
+        .description("Health = work out the fall damage from your current health (and the server's fall attributes) and block it only if it would leave you with less than health-margin. Distance = block any drop longer than max-fall, whatever your health.")
+        .defaultValue(Check.Health)
         .build()
     );
 
@@ -62,8 +62,8 @@ public class FallPreventer extends Module {
 
     private final Setting<Double> healthMargin = sgGeneral.add(new DoubleSetting.Builder()
         .name("health-margin")
-        .description("Health mode: keep at least this much health (2 = one heart) after the fall.")
-        .defaultValue(2)
+        .description("Health mode: the least health you may be left with after the fall (1 = half a heart, 2 = one heart).")
+        .defaultValue(1)
         .range(0, 40)
         .sliderRange(0, 10)
         .visible(() -> check.get() == Check.Health)
@@ -240,7 +240,9 @@ public class FallPreventer extends Module {
         double safe = mc.player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
         double mult = mc.player.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
         double damage = Math.ceil((fall - safe) * mult);
-        return damage > 0 && damage >= mc.player.getHealth() + mc.player.getAbsorptionAmount() - healthMargin.get();
+        double left = mc.player.getHealth() + mc.player.getAbsorptionAmount() - damage;
+        return damage > 0 && left < Math.max(healthMargin.get(), 0.01); // never a fall that leaves 0
+
     }
 
     private boolean dangerous(BlockPos pos, boolean warn) {
