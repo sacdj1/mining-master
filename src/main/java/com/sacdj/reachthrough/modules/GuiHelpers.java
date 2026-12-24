@@ -519,6 +519,13 @@ public class GuiHelpers extends Module {
         .visible(() -> readBackpacks.get() && backpackHover.get())
         .build());
 
+    public final Setting<Boolean> backpackHoverBackgrounds = sgBackpacks.add(new BoolSetting.Builder()
+        .name("backpack-hover-backgrounds")
+        .description("Item Info's rarity background (and frames) behind each item in the hover preview, like in menus.")
+        .defaultValue(true)
+        .visible(() -> readBackpacks.get() && backpackHover.get())
+        .build());
+
     @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGH)
     private void onBackpackTooltip(meteordevelopment.meteorclient.events.render.TooltipDataEvent event) {
         if (event.tooltipData != null || event.itemStack == null || !readBackpacks.get() || !backpackHover.get()) return;

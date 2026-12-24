@@ -63,6 +63,8 @@ public class BackpackTooltip implements ClientTooltipComponent, MeteorTooltipDat
             for (int i = 0; i < s.items().size(); i++) {
                 int ix = sx + (i % columns) * 18, iy = iy0 + (i / columns) * 18;
                 g.fill(ix, iy, ix + 17, iy + 17, 0x40FFFFFF);
+                if (com.sacdj.reachthrough.modules.GuiHelpers.s().backpackHoverBackgrounds.get())
+                    com.sacdj.reachthrough.modules.ItemInfo.drawBackground(g, s.items().get(i), ix, iy);
                 g.item(s.items().get(i), ix, iy);
                 g.itemDecorations(font, s.items().get(i), ix, iy);
             }
