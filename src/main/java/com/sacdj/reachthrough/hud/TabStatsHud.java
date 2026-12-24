@@ -24,7 +24,9 @@ import java.util.regex.Pattern;
 
 /**
  * Tab List Stats: your stats from the tab list (Break Power, Break Speed, Luck...) on screen, so you don't have to
- * hold Tab. Read from the tab list's header, footer and rows; each stat is "its name, then its number".
+ * hold Tab. Read from the tab list's header, footer and rows. Mining Masters writes them as a number then a symbol
+ * ("7.901 \u26CF    4 \u2600    108 \u2663": Break Speed, Break Power, Luck), with no names; a stat can also be found as
+ * "its name, then its number".
  */
 public class TabStatsHud extends HudElement {
     public static final HudElementInfo<TabStatsHud> INFO = new HudElementInfo<>(StatusHud.GROUP, "tab-stats",
@@ -36,8 +38,8 @@ public class TabStatsHud extends HudElement {
 
     private final Setting<List<String>> stats = sgGeneral.add(new StringListSetting.Builder()
         .name("stats")
-        .description("The stats to show, by their name in the tab list (any case). Each is read as its name followed by its number.")
-        .defaultValue(List.of("Break Power", "Break Speed", "Luck"))
+        .description("The stats to show, as Name=symbol: read as the number in front of that symbol in the tab list (Break Speed \u26CF, Break Power \u2600 and Luck \u2663 know their symbol already). Without a symbol, the name followed by its number is looked for.")
+        .defaultValue(List.of("Break Power=\u2600", "Break Speed=\u26CF", "Luck=\u2663"))
         .onChanged(v -> patterns = null)
         .build());
 
@@ -80,13 +82,25 @@ public class TabStatsHud extends HudElement {
         super(INFO);
     }
 
+    /** The symbols Mining Masters puts after each stat's number in the tab list. */
+    private static final Map<String, String> KNOWN = Map.of("break speed", "\u26CF", "break power", "\u2600", "luck", "\u2663");
+    private static final String NUMBER = "([+-]?[\\d,]*\\.?\\d+\\s?(?:%|x)?)";
+
     private Map<String, Pattern> patterns() {
         if (patterns == null) {
             patterns = new LinkedHashMap<>();
             for (String s : stats.get()) {
                 if (s.isBlank()) continue;
-                // the name, a few non-digit characters (": ", " » ", an icon), then the number (with , . % + x)
-                patterns.put(s.strip(), Pattern.compile("(?i)" + Pattern.quote(s.strip()) + "[^\\d\\n+-]{0,6}([+-]?[\\d,]*\\.?\\d+\\s?(?:%|x)?)"));
+                int eq = s.indexOf('=');
+                String name = (eq >= 0 ? s.substring(0, eq) : s).strip();
+                String symbol = eq >= 0 ? s.substring(eq + 1).strip() : KNOWN.getOrDefault(name.toLowerCase(Locale.ROOT), "");
+                if (name.isEmpty()) continue;
+                if (!symbol.isEmpty())
+                    // the number, a few spaces, then the symbol ("7.901 \u26CF")
+                    patterns.put(name, Pattern.compile(NUMBER + "[ \\t]{0,3}" + Pattern.quote(symbol)));
+                else
+                    // the name, a few non-digit characters (": ", " » ", an icon), then the number (with , . % + x)
+                    patterns.put(name, Pattern.compile("(?i)" + Pattern.quote(name) + "[^\\d\\n+-]{0,6}" + NUMBER));
             }
         }
         return patterns;
