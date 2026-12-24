@@ -37,8 +37,8 @@ public final class OverlayColors {
         SettingGroup g = Config.get().settings.createGroup("Mining Master: Overlay Colours");
         enabled = g.add(new BoolSetting.Builder()
             .name("keep-overlay-colours-apart")
-            .description("When two block overlays (break overlay, Block Highlight, Block Selection, Snow / Grass Boots, Snowball) would draw similar colours on the same block, the one drawn later gets a shifted colour so both stay visible.")
-            .defaultValue(true)
+            .description("When two block overlays (break overlay, Block Highlight, Block Selection, Snow / Grass Boots, Snowball) would draw similar colours on the same block, the one drawn later gets a shifted colour so both stay visible. Off by default: the colours you picked are left alone.")
+            .defaultValue(false)
             .build());
         mode = g.add(new EnumSetting.Builder<Mode>()
             .name("overlay-shift-mode")
