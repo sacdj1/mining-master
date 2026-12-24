@@ -615,6 +615,41 @@ public final class SavedRecipes {
         saved.addAll(rest);
     }
 
+    /**
+     * From Recipes.tick, once a "Viewing X Recipe" menu has filled in: a saved copy of that recipe whose grid or output
+     * no longer matches what the menu shows (the plot changed the recipe) is replaced in place, so the ghosts,
+     * ingredients, craft counts and grid filling follow the new recipe. Its spot in the list and its star stay.
+     */
+    public static void recipeViewed(AbstractContainerScreen<?> scr, String name) {
+        SavedRecipes m = get();
+        if (m == null) return;
+        m.load();
+        int at = m.find(name);
+        if (at < 0) return;
+        Saved old = m.saved.get(at);
+        ItemStack[] grid = new ItemStack[9];
+        for (int i = 0; i < GRID.length; i++) {
+            Slot sl = slot(scr, GRID[i]);
+            grid[i] = sl != null && sl.hasItem() ? sl.getItem().copy() : ItemStack.EMPTY;
+        }
+        Slot out = slot(scr, OUTPUT);
+        if (out == null || !out.hasItem()) return;
+        Saved now = new Saved(old.name, out.getItem().copy(), grid, old.pinned);
+        boolean same = cell(now.output).equals(cell(old.output));
+        for (int i = 0; i < 9 && same; i++) same = cell(now.grid[i]).equals(cell(old.grid[i]));
+        if (same) return;
+        m.saved.set(at, now);
+        m.save();
+        LOG.info("Crafting Helper: saved recipe {} changed in game, updated", name);
+        GuiHelpers gh = GuiHelpers.active();
+        if (gh != null) gh.info("Recipe for %s changed: your saved copy is updated.", name);
+    }
+
+    /** A grid cell as name and count, for comparing recipes. */
+    private static String cell(ItemStack st) {
+        return st == null || st.isEmpty() ? "" : st.getHoverName().getString().strip() + "*" + st.getCount();
+    }
+
     /** Puts the open recipe at the top of the unpinned recipes (replacing an older copy). False if it hasn't loaded yet. */
     private boolean store(AbstractContainerScreen<?> scr, String name, boolean auto) {
         ItemStack[] grid = new ItemStack[9];

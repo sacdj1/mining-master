@@ -151,9 +151,12 @@ public final class Recipes {
         Recipe old = recipes.get(key(name));
         Recipe r = new Recipe(name.replace("|", "/"), Math.max(1, out.getCount()), grid, old != null ? old.tier() : "");
         learnedScreen = scr;
+        com.sacdj.reachthrough.modules.SavedRecipes.recipeViewed(scr, name); // a saved copy follows a changed recipe
         if (r.sameAs(old)) return;
         recipes.put(key(name), r);
         save();
+        ItemWorth.recipesChanged(); // worth / goal calculations use the new recipe straight away
+        org.slf4j.LoggerFactory.getLogger("Mining Master").info("Recipes: {} {}", old == null ? "learned" : "changed:", old == null ? name : old.line() + " -> " + r.line());
     }
 
     /** Title text without invisible formatting characters. */

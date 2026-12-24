@@ -157,6 +157,11 @@ public final class ItemWorth {
         }
     }
 
+    /** A recipe was learned or changed: worked-out worths are stale. */
+    public static void recipesChanged() {
+        cache.clear();
+    }
+
     /** Every tick: write learned values now and then. */
     public static void tick() {
         long now = System.currentTimeMillis();
