@@ -421,7 +421,7 @@ public class ItemInfo extends Module {
 
     private final Setting<Integer> maxRarity = sgGeneral.add(new IntSetting.Builder()
         .name("max-rarity")
-        .description("...and above this one.")
+        .description("...and above this one. 10 = no upper limit (artifacts are rarity 13).")
         .defaultValue(10)
         .range(1, 10)
         .sliderRange(1, 10)
@@ -1597,7 +1597,7 @@ public class ItemInfo extends Module {
     }
 
     private boolean rarityOk(Df d) {
-        return d == null || (d.rarity >= minRarity.get() && d.rarity <= maxRarity.get());
+        return d == null || (d.rarity >= minRarity.get() && (maxRarity.get() >= 10 || d.rarity <= maxRarity.get()));
     }
 
     private String titleCacheText, titleCacheRegex;
@@ -1980,9 +1980,9 @@ public class ItemInfo extends Module {
 
     // ================================================================== Formatting
 
-    private static final String[] RARITY = {"", "Mundane", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Special"};
+    private static final String[] RARITY = {"", "Mundane", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Special", "", "", "", "Artifact"};
 
-    private static String rarityName(int r) { return r >= 0 && r < RARITY.length ? RARITY[r] : "Rarity " + r; }
+    private static String rarityName(int r) { return r >= 0 && r < RARITY.length && !RARITY[r].isEmpty() ? RARITY[r] : "Rarity " + r; }
 
     private static String rarityLabel(int r, RarityText mode) {
         String n = rarityName(r);

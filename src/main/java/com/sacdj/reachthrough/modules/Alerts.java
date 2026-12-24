@@ -288,7 +288,7 @@ public class Alerts extends Module {
         .defaultValue(AlertOutput.FocusMode.OnlyUnfocused)
         .build());
 
-    private static final String[] RARITY = {"", "Mundane", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Special"};
+    private static final String[] RARITY = {"", "Mundane", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Special", "", "", "", "Artifact"};
 
     private final Map<String, Long> jobLeft = new HashMap<>();
     private final Map<String, Integer> invCounts = new HashMap<>();
@@ -416,7 +416,7 @@ public class Alerts extends Module {
                 int r = rarity(sample.get(e.getKey()));
                 if (r < minRarity.get()) continue;
                 int got = e.getValue() - before;
-                fire(RARITY[Math.min(r, RARITY.length - 1)] + " drop", (got > 1 ? got + "x " : "") + e.getKey(), sample.get(e.getKey()).getItem());
+                fire((r >= 0 && r < RARITY.length && !RARITY[r].isEmpty() ? RARITY[r] : "Rarity " + r) + " drop", (got > 1 ? got + "x " : "") + e.getKey(), sample.get(e.getKey()).getItem());
             }
         }
         invCounts.clear();
