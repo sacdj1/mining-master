@@ -287,6 +287,15 @@ public final class Backpacks {
         for (ItemStack it : b.items()) if (isBackpack(it)) addContents(it, out, seen, depth + 1);
     }
 
+    /** What's remembered inside one backpack (and, with nested-backpacks, the backpacks in it); empty if not known. */
+    public static List<ItemStack> contentsOf(ItemStack backpack) {
+        List<ItemStack> out = new ArrayList<>();
+        if (!enabled() || !isBackpack(backpack)) return out;
+        load();
+        addContents(backpack, out, new java.util.HashSet<>(), 0);
+        return out;
+    }
+
     /** The remembered items of the backpacks you're carrying, and of backpacks inside them (empty if read-backpacks is off). */
     public static List<ItemStack> carriedItems() {
         Minecraft mc = Minecraft.getInstance();

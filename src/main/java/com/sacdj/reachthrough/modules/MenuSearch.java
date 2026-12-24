@@ -57,13 +57,26 @@ public final class MenuSearch {
     private static boolean wanted(AbstractContainerScreen<?> scr) {
         GuiHelpers g = GuiHelpers.active();
         if (g == null || !g.searchBar.get()) return false;
+        if (scr instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) return g.inventorySearch.get();
+        if (scr instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen) return false;
         String title = clean(scr.getTitle().getString());
         if (title.equalsIgnoreCase("Crafting Menu") || title.matches("(?i)^viewing .+ recipe$")) return false;
+        return recipeMenu(scr) || g.searchAllMenus.get();
+    }
+
+    /** A recipe / book menu (search-menus): only the menu is searched, not your own items. */
+    private static boolean recipeMenu(AbstractContainerScreen<?> scr) {
+        if (scr instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) return false;
         try {
-            return Pattern.compile(g.searchMenus.get()).matcher(title).find();
+            return Pattern.compile(GuiHelpers.s().searchMenus.get()).matcher(clean(scr.getTitle().getString())).find();
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** Your own inventory rows are searched too (your inventory screen, and non-recipe menus). */
+    private static boolean searchesYours(AbstractContainerScreen<?> scr) {
+        return scr != null && !recipeMenu(scr);
     }
 
     /** From SavedRecipes.onInit's hook (AbstractContainerScreenMixin init). */
@@ -115,7 +128,15 @@ public final class MenuSearch {
 
     /** Key pressed in the menu while typing: the box gets it; Escape and Enter just stop typing. True = used. */
     public static boolean onKeyPressed(AbstractContainerScreen<?> scr, net.minecraft.client.input.KeyEvent event) {
-        if (!typing(scr)) return false;
+        if (!typing(scr)) {
+            // Ctrl+F: jump into the bar
+            if (box != null && on == scr && GuiHelpers.s().ctrlF.get() && event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_F && event.hasControlDown()) {
+                scr.setFocused(box);
+                box.setFocused(true);
+                return true;
+            }
+            return false;
+        }
         int k = event.key();
         if (k == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE || k == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN) {
             box.setFocused(false);
@@ -130,12 +151,44 @@ public final class MenuSearch {
         if (box != null && box.isFocused() && !box.isMouseOver(x, y)) box.setFocused(false);
     }
 
+    private static final String SMALL = "\u1D00\u0299\u1D04\u1D05\u1D07\uA730\u0262\u029C\u026A\u1D0A\u1D0B\u029F\u1D0D\u0274\u1D0F\u1D18\u01EB\u0280\uA731\u1D1B\u1D1C\u1D20\u1D21x\u028F\u1D22";
+
+    /** DiamondFire's small-caps tags (\u1D0D\u1D00\u1D1B\u1D07\u0280\u026A\u1D00\u029F) as plain letters. */
+    private static String plainCaps(String s) {
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            int k = c == 'x' ? -1 : SMALL.indexOf(c);
+            sb.append(k >= 0 ? (char) ('a' + k) : c);
+        }
+        return sb.toString();
+    }
+
     private static boolean matches(ItemStack st, String q) {
+        return matches(st, q, 0);
+    }
+
+    private static boolean matches(ItemStack st, String q, int depth) {
+        GuiHelpers gs = GuiHelpers.s();
         if (st.getHoverName().getString().toLowerCase(Locale.ROOT).contains(q)) return true;
-        if (!GuiHelpers.s().searchLore.get()) return false;
-        ItemLore lore = st.get(DataComponents.LORE);
-        if (lore != null) for (Component c : lore.lines()) if (c.getString().toLowerCase(Locale.ROOT).contains(q)) return true;
-        return false;
+        boolean ids = gs.searchIds.get();
+        if (ids && com.sacdj.reachthrough.ItemIds.id(st).replace('_', ' ').contains(q.replace('_', ' '))) return true;
+        if (gs.searchLore.get()) {
+            ItemLore lore = st.get(DataComponents.LORE);
+            if (lore != null) for (Component c : lore.lines()) {
+                String l = c.getString().toLowerCase(Locale.ROOT);
+                if (l.contains(q) || (ids && plainCaps(l).contains(q))) return true;
+            }
+        }
+        return depth == 0 && inBackpack(st, q) > 0;
+    }
+
+    /** How many items inside this backpack (remembered, nested ones too) match; 0 if it isn't one or search-backpacks is off. */
+    private static int inBackpack(ItemStack st, String q) {
+        if (!GuiHelpers.s().searchBackpacks.get() || !com.sacdj.reachthrough.Backpacks.isBackpack(st)) return 0;
+        int n = 0;
+        for (ItemStack it : com.sacdj.reachthrough.Backpacks.contentsOf(st)) if (matches(it, q, 1)) n += it.getCount();
+        return n;
     }
 
     private static String buttonsRegex;
@@ -159,7 +212,7 @@ public final class MenuSearch {
     public static void drawSlot(GuiGraphicsExtractor g, Slot slot) {
         Minecraft mc = Minecraft.getInstance();
         if (box == null || mc.player == null || mc.gui.screen() != on || query.isBlank()) return;
-        if (slot.container == mc.player.getInventory() || !slot.hasItem()) return;
+        if ((slot.container == mc.player.getInventory() && !searchesYours(on)) || !slot.hasItem()) return;
         ItemStack st = slot.getItem();
         SavedRecipes.colours();
         if (button(st)) {
@@ -171,13 +224,22 @@ public final class MenuSearch {
         }
     }
 
+    /** Matching items in backpacks at the last count(). */
+    private static int inPacks;
+
     private static int count() {
         Minecraft mc = Minecraft.getInstance();
+        inPacks = 0;
         if (on == null || mc.player == null || query.isBlank()) return -1;
         String q = query.strip().toLowerCase(Locale.ROOT);
+        boolean yours = searchesYours(on);
         int n = 0;
-        for (Slot s : on.getMenu().slots)
-            if (s.container != mc.player.getInventory() && s.hasItem() && !filler(s.getItem()) && !button(s.getItem()) && matches(s.getItem(), q)) n++;
+        for (Slot s : on.getMenu().slots) {
+            if ((s.container == mc.player.getInventory() && !yours) || !s.hasItem() || filler(s.getItem()) || button(s.getItem())) continue;
+            ItemStack st = s.getItem();
+            if (matches(st, q, 1)) n += yours ? st.getCount() : 1; // your items: how many; a recipe menu: how many entries
+            else inPacks += inBackpack(st, q);
+        }
         return n;
     }
 
@@ -236,16 +298,19 @@ public final class MenuSearch {
             // what you can see + matches
             int tier = BrainTier.playerTier();
             found = count();
-            String s = found < 0 ? BrainTier.tierLabel(tier) : found == 0 ? "none" : found + " found";
+            boolean recipes = on != null && recipeMenu(on);
+            String s = found < 0 ? (recipes ? BrainTier.tierLabel(tier) : "") : found == 0 && inPacks == 0 ? "none"
+                : found + " found" + (inPacks > 0 ? " +" + inPacks + " in packs" : "");
             int sw = (int) (font.width(s) * 0.75f);
-            small(g, font, s, gx - 3 - sw, y + 6, found < 0 ? (tier > 0 ? SavedRecipes.GOLD : SavedRecipes.DIM) : found == 0 ? SavedRecipes.RED : SavedRecipes.GREEN);
+            small(g, font, s, gx - 3 - sw, y + 6, found < 0 ? (tier > 0 ? SavedRecipes.GOLD : SavedRecipes.DIM) : found == 0 && inPacks == 0 ? SavedRecipes.RED : SavedRecipes.GREEN);
 
             String tierInfo = "You see " + (tier >= BrainTier.ALL ? "ALL recipes (Neural Chip)" : "Tier " + tier + " recipes" + (tier > 0 ? " (" + BrainTier.playerSource() + ")" : ""))
                 + ". Higher tiers are hidden: Tier 1 needs a Big Brain worn, Tier 2 a Crystallized Brain, all of them the Neural Chip in your accessory bag.";
             if (onKeep) g.setTooltipForNextFrame(Component.literal(keep ? "Remembering what you typed (click: forget it when the menu closes)" : "Not remembering what you typed (click: remember it)"), mouseX, mouseY);
             else if (onGear) g.setTooltipForNextFrame(Component.literal("Search bar settings (GUI Helpers)"), mouseX, mouseY);
             else if (onClear) g.setTooltipForNextFrame(Component.literal("Clear the search"), mouseX, mouseY);
-            else if (onIcon || (mouseX >= gx - 3 - sw && mouseX < gx && mouseY >= y && mouseY < y + h)) g.setTooltipForNextFrame(Component.literal(tierInfo), mouseX, mouseY);
+            else if (recipes && (onIcon || (mouseX >= gx - 3 - sw && mouseX < gx && mouseY >= y && mouseY < y + h))) g.setTooltipForNextFrame(Component.literal(tierInfo), mouseX, mouseY);
+            else if (!recipes && onIcon) g.setTooltipForNextFrame(Component.literal("Search: name, lore, id and tags" + (GuiHelpers.s().searchBackpacks.get() ? ", and what's in your backpacks" : "") + (GuiHelpers.s().ctrlF.get() ? ". Ctrl+F to type." : ".")), mouseX, mouseY);
         }
 
         /**

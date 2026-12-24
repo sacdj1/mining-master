@@ -629,6 +629,41 @@ public class GuiHelpers extends Module {
         .visible(searchBar::get)
         .build());
 
+    public final Setting<Boolean> inventorySearch = sgSearch.add(new BoolSetting.Builder()
+        .name("inventory-search")
+        .description("The search bar in your own inventory (E): items that don't match are greyed out.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> searchAllMenus = sgSearch.add(new BoolSetting.Builder()
+        .name("search-all-menus")
+        .description("The search bar in every menu (chests, backpacks, shops...), searching your own items in it too. Recipe menus (search-menus) only search the menu.")
+        .defaultValue(false)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> searchBackpacks = sgSearch.add(new BoolSetting.Builder()
+        .name("search-backpacks")
+        .description("A backpack matches when something remembered inside it does (read-backpacks), and the count shows how many are in backpacks.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> searchIds = sgSearch.add(new BoolSetting.Builder()
+        .name("search-ids-and-tags")
+        .description("Also match the item's id (perfect_ruby) and DiamondFire's small-caps tags as plain text, so \"material\", \"processable\" or \"tool\" work.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> ctrlF = sgSearch.add(new BoolSetting.Builder()
+        .name("ctrl-f-search")
+        .description("Ctrl+F in a menu with a search bar jumps into it.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
     public final Setting<Boolean> focusSearch = sgSearch.add(new BoolSetting.Builder()
         .name("focus-search-on-open")
         .description("Start typing in the search bar straight away when a search menu opens (click elsewhere, Enter or Escape to stop).")
