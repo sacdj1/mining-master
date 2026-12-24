@@ -49,7 +49,7 @@ public class BlockCommand extends Command {
     private void run(String input) {
         BlockHighlight bh = module();
         if (bh == null) return;
-        String[] w = input.toLowerCase(Locale.ROOT).split("\\s+");
+        String[] w = input.toLowerCase(Locale.ROOT).replace(',', ' ').trim().split("\\s+");
         switch (w[0]) {
             case "list" -> list();
             case "clear" -> {
@@ -125,7 +125,7 @@ public class BlockCommand extends Command {
     /** First word: subcommands + block ids. Later words: more block ids and colour names (or the listed blocks after "remove"). */
     private CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(SuggestionsBuilder b) {
         String rem = b.getRemaining().toLowerCase(Locale.ROOT);
-        int sp = rem.lastIndexOf(' ');
+        int sp = Math.max(rem.lastIndexOf(' '), rem.lastIndexOf(','));
         SuggestionsBuilder sb = b.createOffset(b.getStart() + sp + 1);
         String cur = rem.substring(sp + 1);
         if (sp < 0) {
@@ -141,12 +141,12 @@ public class BlockCommand extends Command {
             BlockHighlight bh = module();
             if (bh != null) for (String l : bh.lines()) if (first(l).startsWith(cur)) sb.suggest(first(l));
         } else {
-            for (String c : BlockHighlight.colorNames()) if (c.startsWith(cur)) sb.suggest(c);
-            // more blocks, as long as no colour has been given yet
-            String[] done = rem.substring(0, sp).trim().split("\\s+");
+            // more blocks (as long as no colour has been given yet), and the colours
+            String[] done = rem.substring(0, sp).replace(',', ' ').trim().split("\\s+");
             boolean colourGiven = false;
             for (int i = 1; i < done.length; i++) if (BlockHighlight.isColor(done[i])) colourGiven = true;
-            if (!colourGiven && !cur.isEmpty()) {
+            for (String c : BlockHighlight.colorNames()) if (c.startsWith(cur)) sb.suggest(c);
+            if (!colourGiven) {
                 int n = 0;
                 for (var id : BuiltInRegistries.BLOCK.keySet()) {
                     if (id.getPath().startsWith(cur)) {
