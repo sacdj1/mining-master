@@ -62,6 +62,16 @@ public final class ServerInfo {
     }
 
     private static long plotUntil, checkedAt;
+
+    // /locate check: DiamondFire's own answer to "/locate <you>" names the plot (id, name, owner), which no plot can
+    // fake, unlike the sidebar text or the tab list. Plot features only count once it says Mining Masters.
+    private static final java.util.Set<Long> PLOT_IDS = java.util.Set.of(207030L); // Mining Masters: New World
+    private static final String PLOT_OWNER = "Synfall";
+    private static final Pattern LOCATE = Pattern.compile("(?s)(\\w+) is currently (\\w+) on:\\s*(?:\\n)?\\s*\u2192\\s*(.*?)\\[(\\d+)\\].*?Owner:\\s*(\\w+)");
+    private static volatile boolean verified;
+    private static Object verifiedLevel;
+    private static long askedAt;
+    private static int asks;
     private static boolean plotCache, newWorldCache;
     private static String lastLogged = "";
 
@@ -91,7 +101,13 @@ public final class ServerInfo {
         boolean named = (sidebar + "\n" + tabHeader + "\n" + tabFooter).toLowerCase(Locale.ROOT).contains("mining masters");
         loadShift();
         boolean here = Math.abs(mc.player.getX() - PLOT_X - shiftX) <= PLOT_RADIUS && Math.abs(mc.player.getZ() - PLOT_Z - shiftZ) <= PLOT_RADIUS;
-        if (named && !here) {
+        if (mc.level != verifiedLevel) { // new world (joined a plot, or rejoined): check again
+            verifiedLevel = mc.level;
+            verified = false;
+            asks = 0;
+            askedAt = now;
+        }
+        if (named && !here && verified) { // only a confirmed plot may move Mine Area
             followPlot(mc);
             here = Math.abs(mc.player.getX() - PLOT_X - shiftX) <= PLOT_RADIUS && Math.abs(mc.player.getZ() - PLOT_Z - shiftZ) <= PLOT_RADIUS;
         }
@@ -99,13 +115,52 @@ public final class ServerInfo {
         // The sidebar can blink out while a world loads: hold a yes for a few seconds.
         if (named || here) plotUntil = now + 3000;
         plotCache = now < plotUntil;
+        if (!plotCache) {
+            verified = false;
+            asks = 0;
+        } else if (!verified && asks < 4 && now - askedAt > (asks == 0 ? 1500 : 10000)) {
+            askedAt = now;
+            asks++;
+            mc.getConnection().sendCommand("locate " + mc.player.getName().getString());
+            LOG.info("Mining Masters plot: asking /locate to confirm (try {})", asks);
+        }
 
         String log = plotCache + " | named=" + named + " here=" + here + " | sidebar=\"" + sidebar.strip() + "\"";
         if (!log.equals(lastLogged)) {
             lastLogged = log;
             LOG.info("On Mining Masters plot: {} | at {} {}", log, (long) mc.player.getX(), (long) mc.player.getZ());
         }
-        return plotCache;
+        return plotCache && verified;
+    }
+
+    /** The sidebar / spot say Mining Masters and the /locate answer is still on its way (don't pause anything yet). */
+    public static boolean plotPending() {
+        onPlot();
+        return plotCache && !verified && (asks == 0 || (asks < 4 && System.currentTimeMillis() - askedAt < 15000));
+    }
+
+    /** True once /locate has confirmed this is the Mining Masters plot (since you joined this world). */
+    public static boolean plotConfirmed() {
+        return verified;
+    }
+
+    /**
+     * A chat line: if it's DiamondFire's /locate answer about you, read which plot you're on. True = hide it (it
+     * answers the /locate we sent ourselves).
+     */
+    public static boolean onChat(String text) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !text.contains(" is currently ")) return false;
+        java.util.regex.Matcher m = LOCATE.matcher(text);
+        if (!m.find() || !m.group(1).equalsIgnoreCase(mc.player.getName().getString())) return false;
+        long id = Long.parseLong(m.group(4));
+        String name = m.group(3).strip(), owner = m.group(5);
+        boolean ok = PLOT_IDS.contains(id) || (owner.equalsIgnoreCase(PLOT_OWNER) && name.toLowerCase(Locale.ROOT).replaceAll("[^a-z ]", "").contains("mining masters"));
+        verified = ok;
+        verifiedLevel = mc.level;
+        checkedAt = 0; // re-evaluate onPlot() right away
+        LOG.info("/locate: plot {} \"{}\" by {} -> {}", id, name, owner, ok ? "Mining Masters confirmed" : "not Mining Masters: plot features stay off");
+        return System.currentTimeMillis() - askedAt < 15000 && asks > 0;
     }
 
     /**

@@ -85,6 +85,7 @@ public final class OnlyOnPlot {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || SWITCH.isEmpty()) return;
         boolean onPlot = ServerInfo.onPlot();
+        if (!onPlot && ServerInfo.plotPending()) return; // the /locate check hasn't answered yet: change nothing
         if (!onPlot) {
             List<String> paused = new ArrayList<>();
             for (Map.Entry<Module, Setting<Boolean>> e : SWITCH.entrySet()) {

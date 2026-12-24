@@ -89,6 +89,12 @@ public class ActivationWatchdog {
         if (!event.isCancelled()) com.sacdj.reachthrough.modules.GuiMove.onOpenScreen(event.screen);
     }
 
+    /** DiamondFire's answer to our own /locate (ServerInfo's plot check): read it and keep it out of chat. */
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGHEST)
+    private void onChat(meteordevelopment.meteorclient.events.game.ReceiveMessageEvent event) {
+        if (ServerInfo.onChat(event.getMessage().getString())) event.cancel();
+    }
+
     @EventHandler
     private void onGameJoined(GameJoinedEvent event) {
         BreakIndicatorsNoEsp.onWorldChange();
