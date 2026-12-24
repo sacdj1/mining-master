@@ -196,6 +196,7 @@ public class SnowBoots extends Module {
         // lifted off the ground, the top just above the snow, the sides just outside: no face shares a plane with a block's
         double e = faceOffset.get();
         r.box(pos.getX() - e, pos.getY() + e, pos.getZ() - e, pos.getX() + 1 + e, pos.getY() + h + e, pos.getZ() + 1 + e,
-            snow ? snowSideColor.get() : sideColor.get(), snow ? snowLineColor.get() : lineColor.get(), shapeMode.get(), 0);
+            com.sacdj.reachthrough.OverlayColors.adjust(pos, "snow-boots", snow ? snowSideColor.get() : sideColor.get()),
+            com.sacdj.reachthrough.OverlayColors.adjust(pos, "snow-boots", snow ? snowLineColor.get() : lineColor.get()), shapeMode.get(), 0);
     }
 }

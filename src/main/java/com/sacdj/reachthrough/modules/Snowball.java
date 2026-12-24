@@ -235,7 +235,8 @@ public class Snowball extends Module {
     /** The block's box, a hair bigger than the block, so no face shares a plane with the block's own. */
     private void box(Renderer3D r, BlockPos p, SettingColor side, SettingColor line, ShapeMode mode) {
         double e = faceOffset.get();
-        r.box(p.getX() - e, p.getY() - e, p.getZ() - e, p.getX() + 1 + e, p.getY() + 1 + e, p.getZ() + 1 + e, side, line, mode, 0);
+        r.box(p.getX() - e, p.getY() - e, p.getZ() - e, p.getX() + 1 + e, p.getY() + 1 + e, p.getZ() + 1 + e,
+            com.sacdj.reachthrough.OverlayColors.adjust(p, "snowball", side), com.sacdj.reachthrough.OverlayColors.adjust(p, "snowball", line), mode, 0);
     }
 
     @EventHandler

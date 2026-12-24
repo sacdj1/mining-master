@@ -571,6 +571,8 @@ public class BlockHighlight extends Module {
             Pattern pat = h.pattern();
             Color fill = flatFill ? frameFill.computeIfAbsent(pat, p -> fill(p, 0, t)) : fill(pat, h.phase(), t);
             Color brd = !doBorder ? null : flatBorder ? frameBorder.computeIfAbsent(pat, p -> borderColorFor(p, 0, t)) : borderColorFor(pat, h.phase(), t);
+            fill = com.sacdj.reachthrough.OverlayColors.adjust(h.pos(), "block-highlight", fill);
+            if (brd != null) brd = com.sacdj.reachthrough.OverlayColors.adjust(h.pos(), "block-highlight", brd);
             for (Direction d : DIRS) {
                 if ((faces & (1 << d.ordinal())) != 0) face(r, b, d, fill, brd, t);
             }

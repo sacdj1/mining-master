@@ -42,17 +42,19 @@ public abstract class BlockSelectionMixin {
         VoxelShape shape = mc.level.getBlockState(pos).getShape(mc.level, pos);
         if (shape.isEmpty()) return;
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        meteordevelopment.meteorclient.utils.render.color.Color side = com.sacdj.reachthrough.OverlayColors.adjust(pos, "block-selection", sideColor.get());
+        meteordevelopment.meteorclient.utils.render.color.Color line = com.sacdj.reachthrough.OverlayColors.adjust(pos, "block-selection", lineColor.get());
         if (oneSide.get()) {
             AABB b = shape.bounds();
             ThickBox.face(event.renderer, x + b.minX, y + b.minY, z + b.minZ, x + b.maxX, y + b.maxY, z + b.maxZ, hit.getDirection(),
-                sideColor.get(), lineColor.get(), shapeMode.get(), t);
+                side, line, shapeMode.get(), t);
         } else if (advanced.get()) {
             shape.forAllBoxes((x1, y1, z1, x2, y2, z2) -> ThickBox.box(event.renderer, x + x1, y + y1, z + z1, x + x2, y + y2, z + z2,
-                sideColor.get(), lineColor.get(), shapeMode.get(), t));
+                side, line, shapeMode.get(), t));
         } else {
             AABB b = shape.bounds();
             ThickBox.box(event.renderer, x + b.minX, y + b.minY, z + b.minZ, x + b.maxX, y + b.maxY, z + b.maxZ,
-                sideColor.get(), lineColor.get(), shapeMode.get(), t);
+                side, line, shapeMode.get(), t);
         }
     }
 }

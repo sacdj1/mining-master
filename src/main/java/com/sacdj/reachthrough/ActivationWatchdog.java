@@ -77,6 +77,12 @@ public class ActivationWatchdog {
         AutoJoin.tick(net.minecraft.client.Minecraft.getInstance());
     }
 
+    /** First thing in each frame's 3D render: overlays start a fresh colour list (OverlayColors). */
+    @EventHandler(priority = meteordevelopment.orbit.EventPriority.HIGHEST + 100)
+    private void onRenderFirst(Render3DEvent event) {
+        OverlayColors.frame();
+    }
+
     @EventHandler
     private void onRender(Render3DEvent event) {
         keysFree(); // records when a screen was last open

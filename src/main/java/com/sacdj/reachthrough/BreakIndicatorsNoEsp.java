@@ -149,6 +149,9 @@ public final class BreakIndicatorsNoEsp {
         target = dfMode() ? dfTarget(Minecraft.getInstance()) : null;
     }
 
+    /** The block Break Indicators is drawing right now (inside renderBlock), or null. */
+    public static BlockPos drawingPos;
+
     /** Every renderBlock call of renderNormal: the target block gets DiamondFire's progress instead. */
     public static void renderBlock(BreakIndicators bi, meteordevelopment.meteorclient.events.render.Render3DEvent event,
                                    net.minecraft.world.phys.AABB box, BlockPos pos, double shrink, double progress) {
@@ -160,7 +163,9 @@ public final class BreakIndicatorsNoEsp {
             shrink = 1 - p;
             progress = p;
         }
+        drawingPos = pos; // for OverlayColors (AsteroidBreakIndicatorsMixin adjusts the box colours)
         ((com.sacdj.reachthrough.mixin.BreakIndicatorsInvoker) bi).reachthrough$renderBlock(event, box, pos, shrink, progress);
+        drawingPos = null;
     }
 
     /** RETURN of renderNormal: draw the target even when no crack stage arrived for it. */

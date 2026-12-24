@@ -184,7 +184,7 @@ public class GrassBoots extends Module {
                 double bottom = topOnly.get() ? 1.0 : 0.0;
                 AABB box = new AABB(p.getX() + 0.02, y + bottom + 0.005, p.getZ() + 0.02, p.getX() + 0.98, y + (topOnly.get() ? 1.0 + top : 1.005), p.getZ() + 0.98);
                 SettingColor line = new SettingColor(c.r, c.g, c.b, Math.min(255, c.a * 3));
-                event.renderer.box(box, c, line, shapeMode.get(), 0);
+                event.renderer.box(box, com.sacdj.reachthrough.OverlayColors.adjust(p, "grass-boots", c), com.sacdj.reachthrough.OverlayColors.adjust(p, "grass-boots", line), shapeMode.get(), 0);
             }
         }
         if (outlineGrid.get()) {
