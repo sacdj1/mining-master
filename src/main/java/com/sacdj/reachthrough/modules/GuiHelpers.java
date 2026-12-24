@@ -566,8 +566,29 @@ public class GuiHelpers extends Module {
 
     public final Setting<Boolean> keepSearch = sgSearch.add(new BoolSetting.Builder()
         .name("keep-search")
-        .description("Keep what you typed when the menu changes page or is opened again.")
+        .description("Keep what you typed when the menu is closed and opened again, or you go to another search menu (also the keep button on the bar). Off: it's forgotten when the menu closes.")
         .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> keepClickedSearch = sgSearch.add(new BoolSetting.Builder()
+        .name("keep-clicked-search")
+        .description("Text put in the bar by clicking a ghost item in the Crafting Menu is kept like typed text (keep-search). Off: it's forgotten when the menu closes, even with keep-search on (typing in the bar makes it yours).")
+        .defaultValue(false)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> keepOnPageFlip = sgSearch.add(new BoolSetting.Builder()
+        .name("keep-on-page-flip")
+        .description("Keep the search when you flip to another page of the same menu, even with keep-search off.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> focusSearch = sgSearch.add(new BoolSetting.Builder()
+        .name("focus-search-on-open")
+        .description("Start typing in the search bar straight away when a search menu opens (click elsewhere, Enter or Escape to stop).")
+        .defaultValue(false)
         .visible(searchBar::get)
         .build());
 

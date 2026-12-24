@@ -44,6 +44,11 @@ public final class MenuSearch {
 
     /** The menu the query was typed in. */
     private static String queryTitle = "";
+    /** The query came from a ghost-item click, not typing. */
+    private static boolean fromClick;
+    /** The search menu last drawn, and when: a new one with the same title right after it is a page flip. */
+    private static String seenTitle = "";
+    private static long seenAt;
 
     private static String clean(String s) {
         return s.replaceAll("\\p{Cf}", "").strip();
@@ -77,24 +82,30 @@ public final class MenuSearch {
         var inv = (com.sacdj.reachthrough.mixin.ScreenWidgetsInvoker) scr;
         inv.reachthrough$addRenderableWidget(new Frame(left, y, width, H));
         Font font = Minecraft.getInstance().font;
-        EditBox b = new EditBox(font, left + 16, y + 4, width - 16 - 92, H - 4, Component.literal("Search"));
+        EditBox b = new EditBox(font, left + 16, y + 4, width - 16 - 105, H - 4, Component.literal("Search"));
         b.setBordered(false);
         b.setMaxLength(64);
         SavedRecipes.colours();
         b.setTextColor(SavedRecipes.TEXT);
         b.setHint(Component.literal("Search…").withColor(SavedRecipes.HINT));
-        // keep off: forget it when you go to another menu (a page flip in the same menu keeps it)
-        if (!GuiHelpers.s().keepSearch.get() && !title.equals(queryTitle)) query = "";
+        // a page flip: the same menu drawn until a moment ago; otherwise the menu was closed / another one opened
+        GuiHelpers gs = GuiHelpers.s();
+        boolean flip = title.equals(seenTitle) && System.currentTimeMillis() - seenAt < 1000;
+        boolean keepIt = flip ? gs.keepOnPageFlip.get() || gs.keepSearch.get()
+            : fromClick ? gs.keepClickedSearch.get() && gs.keepSearch.get() : gs.keepSearch.get();
+        if (!keepIt) { query = ""; fromClick = false; }
         queryTitle = title;
         // a ghost item was clicked in the Crafting Menu: search for it here
         if (pending != null && System.currentTimeMillis() - pendingAt < 10_000) {
             query = pending;
+            fromClick = true;
             pending = null;
         }
         b.setValue(query);
-        b.setResponder(s -> query = s);
+        b.setResponder(s -> { query = s; fromClick = false; }); // typed: it's yours now
         inv.reachthrough$addRenderableWidget(b);
         box = b;
+        if (gs.focusSearch.get() && !flip) { scr.setFocused(b); b.setFocused(true); }
     }
 
     /** True while the search bar has focus: AbstractContainerScreenMixin then gives it the key instead of the menu. */
@@ -176,10 +187,11 @@ public final class MenuSearch {
             super(x, y, w, h, Component.empty());
         }
 
-        private static final int KEEP_W = 28, CLEAR_W = 11;
+        private static final int KEEP_W = 28, CLEAR_W = 11, GEAR_W = 11;
 
         private int keepX() { return getX() + getWidth() - 3 - KEEP_W; }
         private int clearX() { return keepX() - 2 - CLEAR_W; }
+        private int gearX() { return clearX() - 2 - GEAR_W; }
 
         private static void small(GuiGraphicsExtractor g, Font font, String s, int x, int y, int color) {
             g.pose().pushMatrix();
@@ -194,6 +206,7 @@ public final class MenuSearch {
             Font font = Minecraft.getInstance().font;
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
             SavedRecipes.colours();
+            if (on != null) { seenTitle = clean(on.getTitle().getString()); seenAt = System.currentTimeMillis(); }
             boolean focus = box != null && box.isFocused();
             g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x60000000);
             SavedRecipes.frame(g, x, y, w, h, SavedRecipes.BG, focus ? SavedRecipes.ACCENT : SavedRecipes.BORDER);
@@ -205,7 +218,7 @@ public final class MenuSearch {
             boolean keep = GuiHelpers.s().keepSearch.get();
             int kx = keepX();
             boolean onKeep = mouseX >= kx && mouseX < kx + KEEP_W && mouseY >= y && mouseY < y + h;
-            int kc = keep ? SavedRecipes.ACCENT : SavedRecipes.FAINT;
+            int kc = keep ? SavedRecipes.GREEN : SavedRecipes.FAINT;
             g.fill(kx, y + 3, kx + KEEP_W, y + h - 3, SavedRecipes.alpha(kc, onKeep ? 0x60 : 0x30));
             g.outline(kx, y + 3, KEEP_W, h - 6, kc);
             small(g, font, keep ? "\u25CF keep" : "\u25CB keep", kx + 3, y + 6, keep ? SavedRecipes.TEXT : SavedRecipes.DIM);
@@ -215,18 +228,24 @@ public final class MenuSearch {
             boolean onClear = mouseX >= cx && mouseX < cx + CLEAR_W && mouseY >= y && mouseY < y + h;
             if (onClear && has) g.fill(cx, y + 3, cx + CLEAR_W, y + h - 3, SavedRecipes.alpha(SavedRecipes.RED, 0x40));
             g.text(font, "\u2715", cx + 2, y + 4, !has ? SavedRecipes.FAINT : onClear ? SavedRecipes.RED : SavedRecipes.DIM, false);
+            // settings: opens GUI Helpers' settings (search bar options)
+            int gx = gearX();
+            boolean onGear = mouseX >= gx && mouseX < gx + GEAR_W && mouseY >= y && mouseY < y + h;
+            if (onGear) g.fill(gx, y + 3, gx + GEAR_W, y + h - 3, SavedRecipes.alpha(SavedRecipes.ACCENT, 0x40));
+            g.text(font, "\u2699", gx + 2, y + 4, onGear ? SavedRecipes.ACCENT : SavedRecipes.DIM, false);
             // what you can see + matches
             int tier = BrainTier.playerTier();
             found = count();
             String s = found < 0 ? BrainTier.tierLabel(tier) : found == 0 ? "none" : found + " found";
             int sw = (int) (font.width(s) * 0.75f);
-            small(g, font, s, cx - 3 - sw, y + 6, found < 0 ? (tier > 0 ? SavedRecipes.GOLD : SavedRecipes.DIM) : found == 0 ? SavedRecipes.RED : SavedRecipes.GREEN);
+            small(g, font, s, gx - 3 - sw, y + 6, found < 0 ? (tier > 0 ? SavedRecipes.GOLD : SavedRecipes.DIM) : found == 0 ? SavedRecipes.RED : SavedRecipes.GREEN);
 
             String tierInfo = "You see " + (tier >= BrainTier.ALL ? "ALL recipes (Neural Chip)" : "Tier " + tier + " recipes" + (tier > 0 ? " (" + BrainTier.playerSource() + ")" : ""))
                 + ". Higher tiers are hidden: Tier 1 needs a Big Brain worn, Tier 2 a Crystallized Brain, all of them the Neural Chip in your accessory bag.";
             if (onKeep) g.setTooltipForNextFrame(Component.literal(keep ? "Remembering what you typed (click: forget it when the menu closes)" : "Not remembering what you typed (click: remember it)"), mouseX, mouseY);
+            else if (onGear) g.setTooltipForNextFrame(Component.literal("Search bar settings (GUI Helpers)"), mouseX, mouseY);
             else if (onClear) g.setTooltipForNextFrame(Component.literal("Clear the search"), mouseX, mouseY);
-            else if (onIcon || (mouseX >= cx - 3 - sw && mouseX < cx && mouseY >= y && mouseY < y + h)) g.setTooltipForNextFrame(Component.literal(tierInfo), mouseX, mouseY);
+            else if (onIcon || (mouseX >= gx - 3 - sw && mouseX < gx && mouseY >= y && mouseY < y + h)) g.setTooltipForNextFrame(Component.literal(tierInfo), mouseX, mouseY);
         }
 
         /**
@@ -237,7 +256,7 @@ public final class MenuSearch {
         @Override
         public boolean isMouseOver(double mx, double my) {
             if (my < getY() || my >= getY() + getHeight()) return false;
-            return (mx >= keepX() && mx < keepX() + KEEP_W) || (mx >= clearX() && mx < clearX() + CLEAR_W);
+            return (mx >= keepX() && mx < keepX() + KEEP_W) || (mx >= clearX() && mx < clearX() + CLEAR_W) || (mx >= gearX() && mx < gearX() + GEAR_W);
         }
 
         @Override
@@ -249,9 +268,16 @@ public final class MenuSearch {
                 playDownSound(Minecraft.getInstance().getSoundManager());
                 return true;
             }
+            if (mx >= gearX() && mx < gearX() + GEAR_W) {
+                playDownSound(Minecraft.getInstance().getSoundManager());
+                GuiHelpers gh = meteordevelopment.meteorclient.systems.modules.Modules.get().get(GuiHelpers.class);
+                if (gh != null) Minecraft.getInstance().gui.setScreen(meteordevelopment.meteorclient.gui.GuiThemes.get().moduleScreen(gh));
+                return true;
+            }
             if (mx >= clearX() && mx < clearX() + CLEAR_W) {
                 if (box != null) box.setValue("");
                 query = "";
+                fromClick = false;
                 playDownSound(Minecraft.getInstance().getSoundManager());
                 return true;
             }
