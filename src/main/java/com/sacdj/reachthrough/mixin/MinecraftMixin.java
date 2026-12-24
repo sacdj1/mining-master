@@ -26,12 +26,16 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void reachthrough$holdStartAttack(CallbackInfoReturnable<Boolean> cir) {
+        HitResult body = com.sacdj.reachthrough.FreecamCollision.bodyTarget(); // Freecam: aim from your body, not the camera
+        if (body != null) hitResult = body;
         if (hitResult instanceof BlockHitResult bh && bh.getType() == HitResult.Type.BLOCK) com.sacdj.reachthrough.BreakHooks.before(bh.getBlockPos());
         if (reachthrough$guardedTarget()) cir.setReturnValue(false);
     }
 
     @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void reachthrough$holdContinueAttack(boolean down, CallbackInfo ci) {
+        HitResult body = com.sacdj.reachthrough.FreecamCollision.bodyTarget(); // Freecam: aim from your body, not the camera
+        if (body != null) hitResult = body;
         if (down && hitResult instanceof BlockHitResult bh && bh.getType() == HitResult.Type.BLOCK) com.sacdj.reachthrough.BreakHooks.before(bh.getBlockPos());
         if (down && reachthrough$guardedTarget()) ci.cancel();
     }

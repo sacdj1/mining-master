@@ -46,6 +46,18 @@ public final class FreecamCollision {
 
     private FreecamCollision() {}
 
+    /**
+     * While Freecam is on: what your body is aiming at (vanilla's raycast from your own eyes and facing), or null when
+     * Freecam is off. Attacks, mining and right-clicks use this instead of the camera's target, so Freecam never lets
+     * you break or use something you couldn't from where you stand (behind a wall, out of sight).
+     */
+    public static net.minecraft.world.phys.HitResult bodyTarget() {
+        Minecraft mc = Minecraft.getInstance();
+        Freecam fc = Modules.get() == null ? null : Modules.get().get(Freecam.class);
+        if (fc == null || !fc.isActive() || mc.player == null || mc.level == null) return null;
+        return mc.player.raycastHitResult(1f, mc.player);
+    }
+
     public static void install() {
         Freecam fc = Modules.get().get(Freecam.class);
         if (fc == null) return;
@@ -133,6 +145,13 @@ public final class FreecamCollision {
     }
 
     public static final class Listener {
+        /** Right-clicks while Freecam is on use what your body aims at, not the camera's target. */
+        @EventHandler(priority = EventPriority.LOWEST)
+        private void onUseTarget(meteordevelopment.meteorclient.events.entity.player.ItemUseCrosshairTargetEvent event) {
+            net.minecraft.world.phys.HitResult body = bodyTarget();
+            if (body != null) event.target = body;
+        }
+
         @EventHandler(priority = EventPriority.LOWEST) // after Freecam's own tick has moved the camera
         private void onTick(TickEvent.Post event) {
             Minecraft mc = Minecraft.getInstance();
