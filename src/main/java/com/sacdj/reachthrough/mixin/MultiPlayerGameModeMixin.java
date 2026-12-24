@@ -18,7 +18,7 @@ public abstract class MultiPlayerGameModeMixin {
     @Inject(method = "startDestroyBlock", at = @At("HEAD"), cancellable = true)
     private void reachthrough$layerGuardStart(BlockPos pos, Direction side, CallbackInfoReturnable<Boolean> cir) {
         com.sacdj.reachthrough.BreakHooks.before(pos);
-        if (com.sacdj.reachthrough.modules.FallPreventer.blocks(pos, true) || LayerGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.LineGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BlockGuard.blocksBreaking(pos)) cir.setReturnValue(false);
+        if (com.sacdj.reachthrough.modules.FallPreventer.blocks(pos, true) || LayerGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.LineGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BlockGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BreakGuard.blocksBreaking(pos)) cir.setReturnValue(false);
         else com.sacdj.reachthrough.BreakIndicatorsNoEsp.hit(pos);
     }
 
@@ -26,7 +26,7 @@ public abstract class MultiPlayerGameModeMixin {
     @Inject(method = "continueDestroyBlock", at = @At("HEAD"), cancellable = true)
     private void reachthrough$layerGuardContinue(BlockPos pos, Direction side, CallbackInfoReturnable<Boolean> cir) {
         com.sacdj.reachthrough.BreakHooks.before(pos);
-        if (com.sacdj.reachthrough.modules.FallPreventer.blocks(pos, true) || LayerGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.LineGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BlockGuard.blocksBreaking(pos)) cir.setReturnValue(false);
+        if (com.sacdj.reachthrough.modules.FallPreventer.blocks(pos, true) || LayerGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.LineGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BlockGuard.blocksBreaking(pos) || com.sacdj.reachthrough.modules.BreakGuard.blocksBreaking(pos)) cir.setReturnValue(false);
         else com.sacdj.reachthrough.BreakIndicatorsNoEsp.hit(pos);
     }
 

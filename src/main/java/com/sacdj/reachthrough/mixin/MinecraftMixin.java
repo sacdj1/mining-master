@@ -21,7 +21,7 @@ public abstract class MinecraftMixin {
 
     private boolean reachthrough$guardedTarget() {
         return hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
-            && (com.sacdj.reachthrough.modules.FallPreventer.blocks(hit.getBlockPos(), true) | com.sacdj.reachthrough.modules.ShovelGuard.blocks(hit.getBlockPos(), true) | LayerGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.LineGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.BlockGuard.blocksLeftClick(hit.getBlockPos()));
+            && (com.sacdj.reachthrough.modules.FallPreventer.blocks(hit.getBlockPos(), true) | com.sacdj.reachthrough.modules.ShovelGuard.blocks(hit.getBlockPos(), true) | LayerGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.LineGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.BlockGuard.blocksLeftClick(hit.getBlockPos()) | com.sacdj.reachthrough.modules.BreakGuard.blocksLeftClick(hit.getBlockPos()));
     }
 
     @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)

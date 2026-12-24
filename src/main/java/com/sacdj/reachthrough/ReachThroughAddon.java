@@ -21,6 +21,7 @@ public class ReachThroughAddon extends MeteorAddon {
         Modules.get().add(new MineArea());
         Modules.get().add(new com.sacdj.reachthrough.modules.LineGuard());
         Modules.get().add(new com.sacdj.reachthrough.modules.BlockGuard());
+        Modules.get().add(new com.sacdj.reachthrough.modules.BreakGuard());
         Modules.get().add(new com.sacdj.reachthrough.modules.GuiMove());
         Modules.get().add(new com.sacdj.reachthrough.modules.EntitySelection());
         Modules.get().add(new AutoJoin());
