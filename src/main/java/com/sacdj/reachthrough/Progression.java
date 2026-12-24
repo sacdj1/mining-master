@@ -18,37 +18,124 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Progression goal: pick a craftable item (.goal <item>) and get guided to it. The recipe tree is checked against
- * your inventory: what you already have, what you can craft right now, what still needs crafting and which
- * materials you still have to find.
+ * Progression goals: pick craftable items (.goal <item>) and enchant levels (.goal enchant <enchant> <level>) and get
+ * guided to them. Each goal's recipe tree is checked against your inventory: what you already have, what you can
+ * craft right now, what still needs crafting and which materials you still have to find. Goals share your inventory
+ * in their order, so an item is never counted for two goals.
  */
 public final class Progression {
     private static final Path FILE = FabricLoader.getInstance().getGameDir().resolve("mining-master").resolve("goal.txt");
-    private static String goal;
+    private static final List<String> goals = new ArrayList<>();
     private static boolean loaded;
 
     private Progression() {}
 
-    public static String goal() {
-        if (!loaded) {
-            loaded = true;
-            try {
-                if (Files.exists(FILE)) {
-                    String g = Files.readString(FILE, StandardCharsets.UTF_8).trim();
-                    goal = g.isEmpty() ? null : g;
-                }
-            } catch (Exception ignored) {}
+    /** A goal line: "Item", "Item*N" (N of it) or "enchant|Name|level". */
+    public record Goal(String item, int count, String enchant, int level) {
+        public boolean isEnchant() { return enchant != null; }
+
+        public String label() {
+            return isEnchant() ? Enchants.name(enchant) + " " + roman(level) : item + (count > 1 ? " ×" + count : "");
         }
-        return goal;
+
+        String line() {
+            return isEnchant() ? "enchant|" + Enchants.name(enchant) + "|" + level : item + (count > 1 ? "*" + count : "");
+        }
+
+        static Goal parse(String l) {
+            l = l.trim();
+            if (l.startsWith("enchant|")) {
+                String[] f = l.split("\\|");
+                try { return f.length >= 3 ? new Goal(null, 1, f[1].trim(), Integer.parseInt(f[2].trim())) : null; }
+                catch (NumberFormatException e) { return null; }
+            }
+            int star = l.lastIndexOf('*');
+            if (star > 0) {
+                try { return new Goal(l.substring(0, star).trim(), Math.max(1, Integer.parseInt(l.substring(star + 1).trim())), null, 0); }
+                catch (NumberFormatException ignored) {}
+            }
+            return l.isEmpty() ? null : new Goal(l, 1, null, 0);
+        }
     }
 
-    public static void setGoal(String name) {
-        goal();
-        goal = name == null || name.isBlank() ? null : name.trim();
+    public static String roman(int n) {
+        String[] r = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+        return n >= 0 && n < r.length ? r[n] : String.valueOf(n);
+    }
+
+    private static void load() {
+        if (loaded) return;
+        loaded = true;
+        try {
+            if (Files.exists(FILE)) for (String l : Files.readAllLines(FILE, StandardCharsets.UTF_8)) {
+                Goal g = Goal.parse(l);
+                if (g != null) goals.add(g.line());
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private static void save() {
         try {
             Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, goal == null ? "" : goal, StandardCharsets.UTF_8);
+            Files.write(FILE, goals, StandardCharsets.UTF_8);
         } catch (Exception ignored) {}
+    }
+
+    public static List<Goal> goals() {
+        load();
+        List<Goal> out = new ArrayList<>();
+        for (String l : goals) {
+            Goal g = Goal.parse(l);
+            if (g != null) out.add(g);
+        }
+        return out;
+    }
+
+    /** The first goal's item (older callers), or null. */
+    public static String goal() {
+        List<Goal> g = goals();
+        return g.isEmpty() ? null : g.get(0).label();
+    }
+
+    /** Adds a goal; one that's already there (same item / same enchant) is replaced, keeping its place. */
+    public static void addGoal(Goal g) {
+        load();
+        for (int i = 0; i < goals.size(); i++) {
+            Goal o = Goal.parse(goals.get(i));
+            if (o != null && same(o, g)) { goals.set(i, g.line()); save(); return; }
+        }
+        goals.add(g.line());
+        save();
+    }
+
+    private static boolean same(Goal a, Goal b) {
+        if (a.isEnchant() != b.isEnchant()) return false;
+        return a.isEnchant() ? Enchants.key(a.enchant).equals(Enchants.key(b.enchant)) : Recipes.key(a.item).equals(Recipes.key(b.item));
+    }
+
+    /** Removes goals whose label or item contains the text (any case); how many were removed. */
+    public static int removeGoal(String text) {
+        load();
+        String low = text.trim().toLowerCase(java.util.Locale.ROOT);
+        int before = goals.size();
+        goals.removeIf(l -> {
+            Goal g = Goal.parse(l);
+            return g == null || g.label().toLowerCase(java.util.Locale.ROOT).contains(low);
+        });
+        if (goals.size() != before) save();
+        return before - goals.size();
+    }
+
+    public static void clearGoals() {
+        load();
+        goals.clear();
+        save();
+    }
+
+    /** Older callers: null clears, a name replaces every goal with that one item. */
+    public static void setGoal(String name) {
+        clearGoals();
+        if (name != null && !name.isBlank()) addGoal(new Goal(name.trim(), 1, null, 0));
     }
 
     // ---- the tree
@@ -61,6 +148,9 @@ public final class Progression {
         public int have, crafts;
         public State state;
         public final List<Node> children = new ArrayList<>();
+        /** An enchant goal: the levels whose cost isn't known yet. */
+        public final List<Integer> unknownLevels = new ArrayList<>();
+        public boolean enchant;
 
         Node(String name, int need) { this.name = name; this.need = need; }
 
@@ -92,6 +182,35 @@ public final class Progression {
         return expand(target, 1, inventory(), new HashSet<>(), 0);
     }
 
+    /** One goal's tree, using up items from the shared pool. */
+    public static Node tree(Goal g, Map<String, Integer> pool) {
+        if (!g.isEnchant()) return expand(Recipes.get(g.item) != null ? Recipes.get(g.item).output() : g.item, g.count, pool, new HashSet<>(), 0);
+        Node n = new Node(g.label(), g.level);
+        n.enchant = true;
+        int cur = Enchants.bestCarried(g.enchant);
+        n.have = Math.min(cur, g.level);
+        if (cur >= g.level) { n.state = State.HAVE; return n; }
+        // every level still to buy: its materials, all together
+        Map<String, Integer> mats = new LinkedHashMap<>();
+        for (int lv = cur + 1; lv <= g.level; lv++) {
+            Map<String, Integer> c = Enchants.cost(g.enchant, lv);
+            if (c == null) { n.unknownLevels.add(lv); continue; }
+            for (var e : c.entrySet()) mats.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+        boolean all = n.unknownLevels.isEmpty();
+        for (var e : mats.entrySet()) {
+            Node c = expand(e.getKey(), e.getValue(), pool, new HashSet<>(), 1);
+            n.children.add(c);
+            all &= c.ok();
+        }
+        n.state = all ? State.CRAFT_NOW : State.CRAFT_LATER;
+        return n;
+    }
+
+    public static Map<String, Integer> pool() {
+        return inventory();
+    }
+
     private static Node expand(String name, int qty, Map<String, Integer> pool, Set<String> path, int depth) {
         Node n = new Node(name, qty);
         String k = Recipes.key(name);
@@ -118,6 +237,7 @@ public final class Progression {
     /** The first thing you can craft right now on the way (deepest first), or null. */
     public static Node nextStep(Node n) {
         if (n.state == State.HAVE || n.state == State.FIND) return null;
+        if (n.enchant && n.state == State.CRAFT_NOW) return n;
         for (Node c : n.children) {
             Node s = nextStep(c);
             if (s != null) return s;
@@ -144,42 +264,52 @@ public final class Progression {
 
     public static List<StatusHud.Line> lines(boolean showTree, int maxDepth, boolean showFind) {
         List<StatusHud.Line> out = new ArrayList<>();
-        String g = goal();
-        if (g == null) {
-            out.add(new StatusHud.Line("Goal: none (.goal <item>)", StatusHud.OFF));
+        List<Goal> all = goals();
+        if (all.isEmpty()) {
+            out.add(new StatusHud.Line("Goal: none (.goal <item> / .goal enchant <enchant> <level>)", StatusHud.OFF));
             return out;
         }
-        Recipes.Recipe r = Recipes.get(g);
-        String name = r != null ? r.output() : g;
-        Node root = tree(name);
-        out.add(new StatusHud.Line("Goal: " + name + (r != null && r.tier().equals("T1") ? " [T1: wear the brain hat]" : ""), GOLD));
-        if (root.state == State.HAVE) {
-            out.add(new StatusHud.Line("✔ You have it!", StatusHud.ON));
-            return out;
-        }
-        if (r == null) {
-            out.add(new StatusHud.Line("No recipe known: open it in the Recipes menu once.", StatusHud.WARN));
-            return out;
-        }
-        Node next = nextStep(root);
-        if (next != null) {
-            Recipes.Recipe nr = Recipes.get(next.name);
-            out.add(new StatusHud.Line("Next: craft " + next.name + (next.crafts > 1 ? " ×" + next.crafts : "")
-                + (nr != null && nr.tier().equals("T1") ? " [T1]" : ""), CRAFT));
-        }
-        if (showTree) for (Node c : root.children) tree(c, 1, maxDepth, out);
-        if (showFind) {
-            Map<String, Integer> find = toFind(root);
-            if (!find.isEmpty()) {
-                StringBuilder sb = new StringBuilder("Still need: ");
-                boolean first = true;
-                for (var e : find.entrySet()) {
-                    if (!first) sb.append(", ");
-                    first = false;
-                    sb.append(e.getKey()).append(" ×").append(e.getValue());
-                }
-                out.add(new StatusHud.Line(sb.toString(), StatusHud.ALERT));
+        Map<String, Integer> pool = inventory();
+        Map<String, Integer> find = new LinkedHashMap<>();
+        for (Goal g : all) {
+            Node root = tree(g, pool);
+            Recipes.Recipe r = g.isEnchant() ? null : Recipes.get(g.item);
+            String head = "Goal: " + (r != null ? r.output() + (g.count > 1 ? " ×" + g.count : "") : g.label())
+                + (r != null && r.tier().equals("T1") ? " [T1: wear the brain hat]" : "")
+                + (g.isEnchant() ? "  (have " + roman(root.have) + ")" : "");
+            out.add(new StatusHud.Line(head, GOLD));
+            if (root.state == State.HAVE) {
+                out.add(new StatusHud.Line("  ✔ Done!", StatusHud.ON));
+                continue;
             }
+            if (!g.isEnchant() && r == null) {
+                out.add(new StatusHud.Line("  No recipe known: open it in the Recipes menu once.", StatusHud.WARN));
+                continue;
+            }
+            if (g.isEnchant() && !root.unknownLevels.isEmpty()) {
+                StringBuilder lv = new StringBuilder();
+                for (int l : root.unknownLevels) lv.append(lv.length() == 0 ? "" : ", ").append(roman(l));
+                out.add(new StatusHud.Line("  Cost of level " + lv + " not known: open the " + Enchants.name(g.enchant) + " Enchant menu with the tool one level below.", StatusHud.WARN));
+            }
+            Node next = nextStep(root);
+            if (next != null && next.enchant) out.add(new StatusHud.Line("  Next: enchant " + Enchants.name(g.enchant) + " at the enchanting table", CRAFT));
+            else if (next != null) {
+                Recipes.Recipe nr = Recipes.get(next.name);
+                out.add(new StatusHud.Line("  Next: craft " + next.name + (next.crafts > 1 ? " ×" + next.crafts : "")
+                    + (nr != null && nr.tier().equals("T1") ? " [T1]" : ""), CRAFT));
+            }
+            if (showTree) for (Node c : root.children) tree(c, 2, maxDepth + 1, out);
+            for (var e : toFind(root).entrySet()) find.merge(e.getKey(), e.getValue(), Integer::sum);
+        }
+        if (showFind && !find.isEmpty()) {
+            StringBuilder sb = new StringBuilder("Still need: ");
+            boolean first = true;
+            for (var e : find.entrySet()) {
+                if (!first) sb.append(", ");
+                first = false;
+                sb.append(e.getKey()).append(" ×").append(e.getValue());
+            }
+            out.add(new StatusHud.Line(sb.toString(), StatusHud.ALERT));
         }
         return out;
     }

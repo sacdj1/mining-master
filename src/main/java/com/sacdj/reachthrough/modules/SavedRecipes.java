@@ -125,7 +125,7 @@ public final class SavedRecipes {
     }
 
     /** A menu's background piece: nothing, or a nameless item with its tooltip hidden (DF's glass panes). */
-    static boolean filler(ItemStack st) {
+    public static boolean filler(ItemStack st) {
         if (st == null || st.isEmpty()) return true;
         var td = st.get(net.minecraft.core.component.DataComponents.TOOLTIP_DISPLAY);
         if (td != null && td.hideTooltip()) return true;

@@ -66,6 +66,7 @@ public class ActivationWatchdog {
             meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam turned off: it only works on the Mining Masters plot.");
         }
         Recipes.tick();
+        Enchants.tick();
         Stations.tick();
         SelectionColorSync.tick();
         Backpacks.tick();
