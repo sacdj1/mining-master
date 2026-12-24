@@ -577,6 +577,16 @@ public class ItemInfo extends Module {
         .visible(accSlots::on)
         .build());
 
+    private final Element artifactNumber = new Element("Artifact Number", "artifact-number", "An artifact's number (its \"Artifact \u2116N\" lore line).",
+        Display.Always, true, Anchor.BottomRight, 0, ColorMode.ItemColor, new SettingColor(116, 204, 188), new SettingColor(255, 215, 80), 255);
+
+    private final Setting<String> artifactNumberFormat = artifactNumber.group.add(new StringSetting.Builder()
+        .name("artifact-number-format")
+        .description("Text for the mark; {n} = the artifact's number (e.g. \"#{n}\", \"{n}\", \"\u2116{n}\").")
+        .defaultValue("#{n}")
+        .visible(artifactNumber::on)
+        .build());
+
     private final Element backpackNumber = new Element("Backpack Number", "backpack-number", "A backpack's number (its menu's \"Backpack #N\"), learned the first time you open it.",
         Display.Always, true, Anchor.BottomLeft, 0, ColorMode.Custom, new SettingColor(255, 210, 120), new SettingColor(255, 160, 60), 255);
 
@@ -1690,6 +1700,7 @@ public class ItemInfo extends Module {
             if (!d.outputs.isEmpty() && m.processable.shown()) marks.add(m.mark(m.processable, m.processableSymbol.get(), d.color, null));
             if (!d.enchants.isEmpty() && m.enchant.shown()) marks.add(m.mark(m.enchant, m.enchantLabel(d), d.color, null));
             if (!d.modifiers.isEmpty() && m.modifier.shown()) marks.add(m.mark(m.modifier, m.modifierSymbol.get(), d.color, null));
+            if (d.artifactNo > 0 && m.artifactNumber.shown()) marks.add(m.mark(m.artifactNumber, m.artifactNumberFormat.get().replace("{n}", String.valueOf(d.artifactNo)), d.color, null));
             if (d.accSlots > 0 && m.accSlots.shown()) marks.add(m.mark(m.accSlots, m.accSlotsFormat.get().replace("{n}", trim(d.accSlots)), d.color, null));
             if (m.notInMuseum(stack) && m.museum.shown()) marks.add(m.mark(m.museum, m.museumSymbol.get(), d.color, null));
             if (!d.category.isEmpty() && m.category.shown()) {
@@ -1849,6 +1860,7 @@ public class ItemInfo extends Module {
         String id = "", category = "";
         double value, time, accSlots;
         boolean artifact;
+        int artifactNo;
         final List<String[]> outputs = new ArrayList<>();
         final List<String[]> enchants = new ArrayList<>();
         final List<String> modifiers = new ArrayList<>(), stats = new ArrayList<>();
@@ -1893,6 +1905,7 @@ public class ItemInfo extends Module {
         d.time = pbv.getDoubleOr("hypercube:time", 0);
         d.accSlots = pbv.getDoubleOr("hypercube:acc-slots", 0);
         d.artifact = pbv.contains("hypercube:artifact");
+        d.artifactNo = (int) Math.round(pbv.getDoubleOr("hypercube:artifact", 0));
         for (String part : pbv.getStringOr("hypercube:processing", "").split(",")) {
             String[] o = part.split(":");
             if (o.length >= 3 && !o[0].isBlank()) d.outputs.add(new String[] {o[0].trim(), o[1].trim(), o[2].trim()});
