@@ -95,6 +95,11 @@ public class BlockGuard extends Module {
         allowed.set(new ArrayList<>(blocks));
     }
 
+    /** For the Guards HUD: how many breakable blocks are listed, and whether the bypass key is held. */
+    public int listSize() { return allowed.get().size(); }
+
+    public boolean bypassing() { return com.sacdj.reachthrough.ActivationWatchdog.keysFree() && bypassKey.get().isPressed(); }
+
     // ---- queries used by other code (same shape as Layer / Line Guard)
 
     /** True if Block Guard is on and this block isn't in the list. */

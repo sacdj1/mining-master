@@ -106,6 +106,7 @@ public final class Huds {
         hud.register(MINE_AREA);
         hud.register(FALL_PREVENTER);
         hud.register(LINE_GUARD);
+        hud.register(GuardsHud.INFO);
         hud.register(ITEM_VALUE);
         hud.register(PROCESSOR);
         hud.register(PROGRESSION);

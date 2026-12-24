@@ -78,6 +78,9 @@ public class BreakGuard extends Module {
         } else target = null;
     }
 
+    /** For the Guards HUD: this press already broke its block and you're still holding attack. */
+    public boolean waitingForRelease() { return done && attackHeld(); }
+
     // ---- queries used by other code (same shape as the other guards)
 
     /** True if Break Guard is on, attack is held and this press already broke its block. */
