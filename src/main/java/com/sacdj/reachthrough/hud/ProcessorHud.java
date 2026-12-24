@@ -36,6 +36,12 @@ public class ProcessorHud extends HudElement {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> outputCount = sgGeneral.add(new BoolSetting.Builder()
+        .name("output-count")
+        .description("How many items each job gives (\u2192N: 5 inputs = 1 output), for jobs started with this version.")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Double> iconSize = sgGeneral.add(new DoubleSetting.Builder()
         .name("output-icon-size")
         .description("Size of the output icons, compared to normal item size (the HUD's scale applies on top).")
@@ -96,7 +102,7 @@ public class ProcessorHud extends HudElement {
         if (ProcessorBars.timesUnsure()) rows.text("Upgrades were reset: open the Processor to update the times", StatusHud.WARN);
         for (ProcessorBars.JobView j : jobs) {
             boolean done = j.left() <= 0;
-            rows.text(j.name() + "  " + (done ? "✔ done" : Math.round(j.progress() * 100) + "% · " + (j.unsure() ? "~" : "") + ProcessorBars.fmt(j.left())),
+            rows.text(j.name() + (outputCount.get() && j.outputs() > 0 ? " \u2192" + j.outputs() : "") + "  " + (done ? "✔ done" : Math.round(j.progress() * 100) + "% · " + (j.unsure() ? "~" : "") + ProcessorBars.fmt(j.left())),
                 done ? StatusHud.ON : StatusHud.INFO);
             if (bars.get()) rows.bar(j.progress(), color(j.progress()));
             if (outputs.get()) rows.icons(outputIcons(j.name()), iconSize.get());

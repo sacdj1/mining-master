@@ -39,6 +39,7 @@ public final class ProcessorBars {
     private final Setting<BarMode> barMode;
     private final Setting<Boolean> summary;
     private final Setting<Boolean> timeText;
+    private final Setting<Boolean> outputCount;
     private final Setting<ColorMode> colorMode;
     private final Setting<SettingColor> barColor;
     private final Setting<SettingColor> doneColor;
@@ -74,6 +75,11 @@ public final class ProcessorBars {
             .name("processor-time-left")
             .description("Small time-left text on the item (e.g. 1:20), or ✔ when done.")
             .defaultValue(false)
+            .build());
+        outputCount = sgGeneral.add(new BoolSetting.Builder()
+            .name("processor-output-count")
+            .description("How many items come out (5 inputs = 1 output; extras are returned): \u2192N on each running job and on the Confirm Process button.")
+            .defaultValue(true)
             .build());
         colorMode = sgGeneral.add(new EnumSetting.Builder<ColorMode>()
             .name("processor-bar-colors")
@@ -132,7 +138,12 @@ public final class ProcessorBars {
 
     /** A job you started: item name (lower case), start / end time in ms, the slot it was put in. */
     /** unsure: started before a museum Upgrades reset (processing speed changed), not yet re-read from the menu. */
-    private record Job(String name, String display, long start, long end, int inputSlot, boolean unsure) {
+    /** outputs: how many items it gives (inputs / 5), 0 = not known (jobs saved by older versions). */
+    private record Job(String name, String display, long start, long end, int inputSlot, boolean unsure, int outputs) {
+        Job(String name, String display, long start, long end, int inputSlot, boolean unsure) { this(name, display, start, end, inputSlot, unsure, 0); }
+
+        Job with(long start, long end, boolean unsure) { return new Job(name, display, start, end, inputSlot, unsure, outputs); }
+
         double progress(long now) { return end <= start ? 1 : Mth.clamp((now - start) / (double) (end - start), 0, 1); }
     }
 
@@ -202,6 +213,24 @@ public final class ProcessorBars {
         if (p == null) return false;
         for (String line : lore(st)) if (p.matcher(line).find()) return true;
         return false;
+    }
+
+    /** Items a job gives: the Confirm button's hypercube:confirm-stack (else the input's count) / 5. */
+    private static int outputsOf(ItemStack confirm, ItemStack input) {
+        double stack = 0;
+        var data = confirm.get(DataComponents.CUSTOM_DATA);
+        if (data != null) stack = data.copyTag().getCompoundOrEmpty("PublicBukkitValues").getDoubleOr("hypercube:confirm-stack", 0);
+        if (stack <= 0 && input != null) stack = input.getCount();
+        return (int) (stack / 5);
+    }
+
+    private static void drawOutputs(GuiGraphicsExtractor g, Font font, int n, int x, int y) {
+        String s = "\u2192" + n;
+        g.pose().pushMatrix();
+        g.pose().translate(x + 16 - font.width(s) * 0.5f, y + 1);
+        g.pose().scale(0.5f, 0.5f);
+        g.text(font, s, 0, 0, 0xFF7CFF8A, true);
+        g.pose().popMatrix();
     }
 
     private static String key(ItemStack st) {
@@ -324,7 +353,8 @@ public final class ProcessorBars {
         if (input == null) return;
         long now = System.currentTimeMillis();
         pb.loadJobs();
-        pb.jobs.add(new Job(key(input.getItem()), input.getItem().getHoverName().getString().trim(), now, now + total, input.index, false));
+        int outs = outputsOf(slot.getItem(), input.getItem());
+        pb.jobs.add(new Job(key(input.getItem()), input.getItem().getHoverName().getString().trim(), now, now + total, input.index, false, outs));
         pb.saveJobs();
     }
 
@@ -340,7 +370,7 @@ public final class ProcessorBars {
         boolean any = false;
         for (int i = 0; i < jobs.size(); i++) {
             Job j = jobs.get(i);
-            if (j.end > now && !j.unsure) { jobs.set(i, new Job(j.name, j.display, j.start, j.end, j.inputSlot, true)); any = true; }
+            if (j.end > now && !j.unsure) { jobs.set(i, j.with(j.start, j.end, true)); any = true; }
         }
         if (!any) return;
         saveJobs();
@@ -378,7 +408,7 @@ public final class ProcessorBars {
         if (!j.unsure && Math.abs(j.end - end) < 3000) return;
         for (int i = 0; i < jobs.size(); i++) {
             if (jobs.get(i) != j) continue;
-            jobs.set(i, new Job(j.name, j.display, Math.min(j.start, end - 1), end, j.inputSlot, false));
+            jobs.set(i, j.with(Math.min(j.start, end - 1), end, false));
             saveJobs();
             return;
         }
@@ -472,8 +502,20 @@ public final class ProcessorBars {
         pb.loadJobs();
         pb.pruneSeenDone();
         long now = System.currentTimeMillis();
+        if (pb.outputCount.get()) {
+            Pattern confirm = compile(pb.confirmRegex.get());
+            if (confirm != null && confirm.matcher(stack.getHoverName().getString()).find()) {
+                int n = outputsOf(stack, null);
+                if (n > 0) drawOutputs(g, font, n, x, y);
+                return;
+            }
+        }
         double p = pb.progressOf(slot, stack, now);
         if (p < 0) return;
+        if (pb.outputCount.get()) {
+            Job oj = pb.jobFor(slot, stack);
+            if (oj != null && oj.outputs > 0) drawOutputs(g, font, oj.outputs, x, y);
+        }
         if (pb.barMode.get() == BarMode.AllAtOnce) {
             double all = pb.allProgress(now);
             if (all >= 0) p = all;
@@ -549,7 +591,10 @@ public final class ProcessorBars {
     }
 
     /** One job for the HUD: its item name, progress 0..1 and ms left (0 = done). */
-    public record JobView(String name, double progress, long left, boolean unsure) {}
+    /** outputs: items it gives, 0 = not known. */
+    public record JobView(String name, double progress, long left, boolean unsure, int outputs) {
+        public JobView(String name, double progress, long left, boolean unsure) { this(name, progress, left, unsure, 0); }
+    }
 
     /** Whether any running job's time is a guess since a museum Upgrades reset. */
     public static boolean timesUnsure() {
@@ -567,7 +612,7 @@ public final class ProcessorBars {
         pb.loadJobs();
         long now = System.currentTimeMillis();
         List<JobView> out = new ArrayList<>();
-        for (Job j : pb.jobs) out.add(new JobView(j.display, j.progress(now), Math.max(0, j.end - now), j.unsure && j.end > now));
+        for (Job j : pb.jobs) out.add(new JobView(j.display, j.progress(now), Math.max(0, j.end - now), j.unsure && j.end > now, j.outputs));
         return out;
     }
 
@@ -683,9 +728,11 @@ public final class ProcessorBars {
         try {
             if (!java.nio.file.Files.exists(FILE)) return;
             for (String line : java.nio.file.Files.readAllLines(FILE)) {
-                String[] f = line.split("\t", 6); // start, end, slot, key, display[, unsure]
+                String[] f = line.split("\t", 7); // start, end, slot, key, display[, unsure[, outputs]]
                 if (f.length < 5) continue;
-                jobs.add(new Job(f[3], f[4], Long.parseLong(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]), f.length > 5 && f[5].trim().equals("1")));
+                int outs = 0;
+                try { if (f.length > 6) outs = Integer.parseInt(f[6].trim()); } catch (NumberFormatException ignored) {}
+                jobs.add(new Job(f[3], f[4], Long.parseLong(f[0]), Long.parseLong(f[1]), Integer.parseInt(f[2]), f.length > 5 && f[5].trim().equals("1"), outs));
             }
         } catch (Exception ignored) {}
     }
@@ -693,7 +740,7 @@ public final class ProcessorBars {
     private void saveJobs() {
         StringBuilder sb = new StringBuilder();
         for (Job j : jobs) sb.append(j.start).append('\t').append(j.end).append('\t').append(j.inputSlot).append('\t')
-            .append(j.name.replace('\t', ' ')).append('\t').append(j.display.replace('\t', ' ')).append('\t').append(j.unsure ? "1" : "0").append('\n');
+            .append(j.name.replace('\t', ' ')).append('\t').append(j.display.replace('\t', ' ')).append('\t').append(j.unsure ? "1" : "0").append('\t').append(j.outputs).append('\n');
         try {
             java.nio.file.Files.createDirectories(FILE.getParent());
             java.nio.file.Files.writeString(FILE, sb.toString());
