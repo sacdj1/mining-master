@@ -65,6 +65,11 @@ public final class Recipes {
     private static final Path FILE = FabricLoader.getInstance().getGameDir().resolve("mining-master").resolve("recipes.txt");
 
     private static final Map<String, Recipe> recipes = new LinkedHashMap<>();
+    /**
+     * Other recipes seen for the same item (older or alternative ones): an item can have more than one way to make
+     * it, or the plot can change a recipe. The one viewed last is the one used (recipes); the rest are kept here.
+     */
+    private static final Map<String, List<Recipe>> others = new LinkedHashMap<>();
     private static boolean loaded;
 
     private Recipes() {}
@@ -76,6 +81,16 @@ public final class Recipes {
     public static Recipe get(String name) {
         load();
         return recipes.get(key(name));
+    }
+
+    /** Every recipe seen for this item: the one in use first, then the others. */
+    public static List<Recipe> variants(String name) {
+        load();
+        List<Recipe> out = new ArrayList<>();
+        Recipe r = recipes.get(key(name));
+        if (r != null) out.add(r);
+        out.addAll(others.getOrDefault(key(name), List.of()));
+        return out;
     }
 
     public static Collection<Recipe> all() {
@@ -98,20 +113,34 @@ public final class Recipes {
         for (String l : lines) {
             if (l.isBlank() || l.startsWith("#")) continue;
             String[] f = l.split("\\|", -1);
+            boolean alt = f.length > 0 && f[0].equals("alt");
+            if (alt) f = Arrays.copyOfRange(f, 1, f.length);
             if (f.length < 11 || f[0].isBlank()) continue;
             int count;
             try { count = Integer.parseInt(f[1].trim()); } catch (NumberFormatException e) { continue; }
             String tier = f.length > 11 ? f[11].trim() : "";
             Recipe old = recipes.get(key(f[0]));
             if (tier.isEmpty() && old != null) tier = old.tier(); // a learned copy keeps the bundled tier
-            recipes.put(key(f[0]), new Recipe(f[0].trim(), Math.max(1, count), Arrays.copyOfRange(f, 2, 11), tier));
+            Recipe r = new Recipe(f[0].trim(), Math.max(1, count), Arrays.copyOfRange(f, 2, 11), tier);
+            if (alt) { addOther(r); continue; }
+            if (old != null && !old.sameAs(r) && old.tier().equals(tier)) addOther(old); // a learned recipe over a bundled one: keep the bundled one too
+            recipes.put(key(f[0]), r);
+            List<Recipe> o = others.get(key(f[0]));
+            if (o != null) o.removeIf(r::sameAs);
         }
+    }
+
+    private static void addOther(Recipe r) {
+        List<Recipe> o = others.computeIfAbsent(key(r.output()), k -> new ArrayList<>());
+        if (o.stream().noneMatch(r::sameAs)) o.add(r);
     }
 
     private static void save() {
         List<String> out = new ArrayList<>();
         out.add("# Learned from 'Viewing X Recipe' menus: output|count|3x3 grid (slots 11-13, 20-22, 29-31)|tier. name*N = N of an item. Tier T0 = base, T1 = brain hat.");
         for (Recipe r : recipes.values()) out.add(r.line());
+        out.add("# alt| = another recipe seen for the same item (an alternative, or one the plot changed); the line above is the one used.");
+        for (List<Recipe> o : others.values()) for (Recipe r : o) out.add("alt|" + r.line());
         try {
             Files.createDirectories(FILE.getParent());
             Files.write(FILE, out, StandardCharsets.UTF_8);
@@ -153,6 +182,9 @@ public final class Recipes {
         learnedScreen = scr;
         com.sacdj.reachthrough.modules.SavedRecipes.recipeViewed(scr, name); // a saved copy follows a changed recipe
         if (r.sameAs(old)) return;
+        if (old != null) addOther(old);
+        List<Recipe> o = others.get(key(name));
+        if (o != null) o.removeIf(r::sameAs);
         recipes.put(key(name), r);
         save();
         ItemWorth.recipesChanged(); // worth / goal calculations use the new recipe straight away
