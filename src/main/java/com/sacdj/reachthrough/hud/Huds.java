@@ -108,6 +108,7 @@ public final class Huds {
         hud.register(LINE_GUARD);
         hud.register(GuardsHud.INFO);
         hud.register(TabStatsHud.INFO);
+        hud.register(NotesHud.INFO);
         hud.register(ITEM_VALUE);
         hud.register(PROCESSOR);
         hud.register(PROGRESSION);
