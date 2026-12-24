@@ -140,6 +140,8 @@ public final class SavedRecipes {
     /** What the open recipe view looked like when last auto-saved (so it's saved once, and again only if it changes). */
     private String lastSignature = "";
     private Screen shownOn;
+    /** shownOn was a Recipes book: flipping its pages keeps the panel's scroll. */
+    private boolean shownOnBook;
     /** Where the panel / save card sit, relative to the menu's top-left corner (UNSET = the default spot). */
     private int panelDx = UNSET, panelDy = UNSET, btnDx = UNSET, btnDy = UNSET;
 
@@ -169,7 +171,7 @@ public final class SavedRecipes {
 
     private Saved selectedRecipe() {
         int i = find(selected);
-        return i < 0 || !com.sacdj.reachthrough.Stations.here(saved.get(i).name) ? null : saved.get(i);
+        return i < 0 || !atStation(saved.get(i).name) ? null : saved.get(i);
     }
 
     private static boolean isCraftMenu(Screen scr) {
@@ -197,10 +199,15 @@ public final class SavedRecipes {
     }
 
     /** The recipes the panel lists (locked ones left out unless show-locked). */
+    /** The recipe shows at this station: always, with per-station off. */
+    private static boolean atStation(String name) {
+        return !GuiHelpers.s().perStation.get() || com.sacdj.reachthrough.Stations.here(name);
+    }
+
     private List<Saved> listed() {
         // Only this station's recipes (the crafting table and the Smoothie Maker open the same menu).
         List<Saved> out = new ArrayList<>();
-        for (Saved s : saved) if (com.sacdj.reachthrough.Stations.here(s.name) && (GuiHelpers.s().showLocked.get() || !locked(s))) out.add(s);
+        for (Saved s : saved) if (atStation(s.name) && (GuiHelpers.s().showLocked.get() || !locked(s))) out.add(s);
         return out;
     }
 
@@ -235,10 +242,11 @@ public final class SavedRecipes {
             return;
         }
         if (m.shownOn != scr) {
-            m.scroll = 0;
+            if (!(book && m.shownOnBook)) m.scroll = 0;
             if (GuiHelpers.s().autoShow.get() && m.selectedRecipe() == null && !m.listed().isEmpty()) m.selected = m.listed().get(0).name;
         }
         m.shownOn = scr;
+        m.shownOnBook = book;
         inv.reachthrough$addRenderableWidget(new RecipePanel(m, scr, left, top, width, book));
     }
 
@@ -1053,7 +1061,7 @@ public final class SavedRecipes {
 
             int cy = y + HEADER_H + SHOW_H + (fillRow ? FILL_H : 0) + 2;
             if (list.isEmpty()) {
-                g.text(font, m.saved.stream().noneMatch(sv -> com.sacdj.reachthrough.Stations.here(sv.name)) ? "No saved recipes here." : "All saved recipes locked.", x + 6, cy + 2, DIM, false);
+                g.text(font, m.saved.stream().noneMatch(sv -> atStation(sv.name)) ? "No saved recipes here." : "All saved recipes locked.", x + 6, cy + 2, DIM, false);
                 small(g, font, "Open a recipe (Viewing … Recipe)", x + 6, cy + 14, DIM, w - 12);
                 small(g, font, "and press ★ Save recipe.", x + 6, cy + 22, DIM, w - 12);
             }

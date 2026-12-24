@@ -265,6 +265,13 @@ public class GuiHelpers extends Module {
         .visible(craftingHelper::get)
         .build());
 
+    public final Setting<Boolean> perStation = sgCraft.add(new BoolSetting.Builder()
+        .name("per-station")
+        .description("Each crafting station (crafting table, Smoothie Maker...) lists only its own saved recipes, learned from the recipes its Recipes book shows (every page of a book is the same station). Off: every saved recipe shows at every station.")
+        .defaultValue(true)
+        .visible(craftingHelper::get)
+        .build());
+
     public final Setting<Boolean> showLocked = sgCraft.add(new BoolSetting.Builder()
         .name("show-locked")
         .description("List saved recipes your gear doesn't unlock (needs a Big Brain / Crystallized Brain worn, or the Neural Chip in your accessory bag). They're marked CAN'T CRAFT everywhere they show.")

@@ -123,11 +123,14 @@ public final class Stations {
         if (names.isEmpty()) return; // not filled in yet
         learnedBook = scr;
         load();
-        int kind = pageFlip && bookKind < kinds.size() ? bookKind : -1;
+        // the book belongs to the station whose Crafting Menu you came from (every page of it); only an unknown station
+        // is looked up by the recipes it lists
+        boolean sure = pageFlip || (current >= 0 && current < kinds.size());
+        int kind = pageFlip && bookKind < kinds.size() ? bookKind : current >= 0 && current < kinds.size() ? current : -1;
         for (int i = 0; i < kinds.size() && kind < 0; i++) for (String n : names) if (kinds.get(i).contains(n)) { kind = i; break; }
         boolean changed = false;
         if (kind < 0) { kinds.add(new LinkedHashSet<>()); kind = kinds.size() - 1; changed = true; }
-        if (pageFlip) {
+        if (sure) {
             // a station learned from just this page before (pages used to count as books of their own): merge it in
             for (int i = kinds.size() - 1; i >= 0; i--) {
                 if (i == kind || java.util.Collections.disjoint(kinds.get(i), names)) continue;
