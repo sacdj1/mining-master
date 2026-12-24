@@ -106,6 +106,7 @@ public class ItemInfo extends Module {
 
     /** A mark/tint with its own settings group: display, key, key mode, (position, scale), alpha, colour. */
     private final class Element {
+        final String id;
         final SettingGroup group;
         final Setting<Display> display;
         final Setting<Keybind> key;
@@ -121,6 +122,7 @@ public class ItemInfo extends Module {
         final KeyState state = new KeyState();
 
         Element(String groupName, String id, String what, Display d, boolean positioned, Anchor a, int ln, ColorMode cm, SettingColor c, SettingColor c2, int defAlpha) {
+            this.id = id;
             group = settings.createGroup(groupName);
             elements.add(this);
             display = group.add(new EnumSetting.Builder<Display>()
@@ -210,6 +212,7 @@ public class ItemInfo extends Module {
 
         boolean shown() {
             if (onlyNew.get() && !fresh) return false;
+            if (drawingMenuSlot && !menuShows(id)) return false;
             if (forcedOn(display.get())) return true;
             return switch (display.get()) {
                 case Always -> true;
@@ -307,6 +310,57 @@ public class ItemInfo extends Module {
         .defaultValue(new ArrayList<>())
         .visible(() -> inContainers.get() && menuFilter.get() != MenuFilter.AllMenus)
         .build());
+
+    private final Setting<List<String>> menuRules = sgGeneral.add(new StringListSetting.Builder()
+        .name("menu-rules")
+        .description("Which marks show in which menu, one rule per line: <menu title> = <marks>. The title is any part of it (case ignored, regex works; your own inventory is \"Inventory\"); the first rule that matches wins. Marks are their ids (rarity, value, processable, enchant, modifier, acc-slots, artifact-number, backpack-number, upgrade-points, museum-progress, hermit-score, category, background, frame, museum, museum-frame, custom). "
+            + "\"Enchant = enchant value\" = only those, \"Recipe = -rarity -value\" = all but those, \"Processor = none\" = no marks there. Menus no rule matches show everything as set.")
+        .defaultValue(new ArrayList<>())
+        .visible(inContainers::get)
+        .build());
+
+    private String ruleKey;
+    /** For the open menu: null = no rule (everything), else {only?, ids...}. */
+    private boolean ruleOnly;
+    private java.util.Set<String> ruleIds;
+
+    /** The open menu's menu-rules allow this mark. */
+    private boolean menuShows(String id) {
+        List<String> rules = menuRules.get();
+        if (rules.isEmpty()) return true;
+        var scr = net.minecraft.client.Minecraft.getInstance().gui.screen();
+        if (scr == null) return true;
+        String title = scr instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen
+            || scr instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
+            ? "Inventory" : scr.getTitle().getString().replaceAll("\\p{Cf}", "").strip();
+        String key = title + "\u0000" + rules;
+        if (!key.equals(ruleKey)) {
+            ruleKey = key;
+            ruleIds = null;
+            String low = title.toLowerCase(Locale.ROOT);
+            for (String line : rules) {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String t = line.substring(0, eq).strip();
+                if (t.isEmpty()) continue;
+                boolean hit = low.contains(t.toLowerCase(Locale.ROOT));
+                if (!hit) try { hit = java.util.regex.Pattern.compile("(?i)" + t).matcher(title).find(); } catch (java.util.regex.PatternSyntaxException ignored) {}
+                if (!hit) continue;
+                java.util.Set<String> only = new java.util.HashSet<>(), hide = new java.util.HashSet<>();
+                for (String tok : line.substring(eq + 1).trim().split("[\\s,]+")) {
+                    String k = tok.toLowerCase(Locale.ROOT);
+                    if (k.isEmpty() || k.equals("all")) continue;
+                    if (k.equals("none")) { only.add("\u0000none"); continue; }
+                    if (k.startsWith("-")) hide.add(k.substring(1)); else only.add(k);
+                }
+                ruleOnly = !only.isEmpty();
+                ruleIds = ruleOnly ? only : hide;
+                break;
+            }
+        }
+        if (ruleIds == null) return true;
+        return ruleOnly == ruleIds.contains(id);
+    }
 
     /** True while a menu slot (or the item on the cursor) is being drawn: set from AbstractContainerScreenMixin. */
     public static boolean drawingMenuSlot;
