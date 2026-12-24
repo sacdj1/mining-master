@@ -163,6 +163,7 @@ public final class BreakIndicatorsNoEsp {
             shrink = 1 - p;
             progress = p;
         }
+        BreakColors.progress = progress;
         drawingPos = pos; // for OverlayColors (AsteroidBreakIndicatorsMixin adjusts the box colours)
         ((com.sacdj.reachthrough.mixin.BreakIndicatorsInvoker) bi).reachthrough$renderBlock(event, box, pos, shrink, progress);
         drawingPos = null;

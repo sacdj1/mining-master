@@ -41,12 +41,12 @@ public abstract class AsteroidBreakIndicatorsMixin {
     /** OverlayColors: the break overlay's colours shift when another overlay already drew a similar colour on that block. */
     @org.spongepowered.asm.mixin.injection.ModifyArg(method = "renderBlock", at = @At(value = "INVOKE", target = "Lmeteordevelopment/meteorclient/renderer/Renderer3D;box(DDDDDDLmeteordevelopment/meteorclient/utils/render/color/Color;Lmeteordevelopment/meteorclient/utils/render/color/Color;Lmeteordevelopment/meteorclient/renderer/ShapeMode;I)V"), index = 6)
     private meteordevelopment.meteorclient.utils.render.color.Color reachthrough$sideApart(meteordevelopment.meteorclient.utils.render.color.Color c) {
-        return com.sacdj.reachthrough.OverlayColors.adjust(BreakIndicatorsNoEsp.drawingPos, "break-indicators", c);
+        return com.sacdj.reachthrough.OverlayColors.adjust(BreakIndicatorsNoEsp.drawingPos, "break-indicators", com.sacdj.reachthrough.BreakColors.apply(c, true));
     }
 
     @org.spongepowered.asm.mixin.injection.ModifyArg(method = "renderBlock", at = @At(value = "INVOKE", target = "Lmeteordevelopment/meteorclient/renderer/Renderer3D;box(DDDDDDLmeteordevelopment/meteorclient/utils/render/color/Color;Lmeteordevelopment/meteorclient/utils/render/color/Color;Lmeteordevelopment/meteorclient/renderer/ShapeMode;I)V"), index = 7)
     private meteordevelopment.meteorclient.utils.render.color.Color reachthrough$lineApart(meteordevelopment.meteorclient.utils.render.color.Color c) {
-        return com.sacdj.reachthrough.OverlayColors.adjust(BreakIndicatorsNoEsp.drawingPos, "break-indicators", c);
+        return com.sacdj.reachthrough.OverlayColors.adjust(BreakIndicatorsNoEsp.drawingPos, "break-indicators", com.sacdj.reachthrough.BreakColors.apply(c, false));
     }
 
     /** progress-source DiamondFireBar: the block you are mining is drawn with DiamondFire's bar progress. */
