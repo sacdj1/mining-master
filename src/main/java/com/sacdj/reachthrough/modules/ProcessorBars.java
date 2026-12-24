@@ -304,6 +304,7 @@ public final class ProcessorBars {
         // a running job clicked (that's how a cancel starts): remember which
         if (pb.inSlots(pb.jobSlots, slot.index) && slot.container != pb.mc.player.getInventory()) {
             pb.clickedJob = key(slot.getItem());
+            pb.clickedJobExact = pb.jobFor(slot, slot.getItem());
             pb.clickedJobAt = System.currentTimeMillis();
         }
         Pattern confirm = compile(pb.confirmRegex.get());
@@ -347,14 +348,36 @@ public final class ProcessorBars {
         if (ii != null) com.sacdj.reachthrough.Notices.info(ii, "Upgrades reset: Processor times are estimates until you open the Processor.");
     }
 
+    /**
+     * The job a Processor slot shows. Jobs are matched by item name; with several jobs of the same item, the first
+     * slot holding it gets the earliest-started job, the second the next, and so on (jobs fill the slots in the order
+     * they're started). Before, every slot of that item got the first job.
+     */
+    private Job jobFor(Slot slot, ItemStack st) {
+        String k = key(st);
+        List<Job> same = new ArrayList<>();
+        for (Job j : jobs) if (j.name.equals(k) && slot.index != j.inputSlot) same.add(j);
+        if (same.size() <= 1) return same.isEmpty() ? null : same.get(0);
+        same.sort(java.util.Comparator.comparingLong(Job::start));
+        int idx = 0;
+        if (mc.player != null && mc.gui.screen() instanceof AbstractContainerScreen<?> scr) {
+            var pinv = mc.player.getInventory();
+            for (Slot s : scr.getMenu().slots) {
+                if (s == slot) break;
+                if (s.container != pinv && s.hasItem() && inSlots(jobSlots, s.index) && key(s.getItem()).equals(k)) idx++;
+            }
+        }
+        return same.get(Math.min(idx, same.size() - 1));
+    }
+
     /** The menu shows a job's time left: use it (fixes the times after an Upgrades reset). */
     private void syncJob(Slot slot, ItemStack st, long left, long now) {
-        String k = key(st);
+        Job j = jobFor(slot, st);
+        if (j == null || j.end <= now) return;
+        long end = now + left;
+        if (!j.unsure && Math.abs(j.end - end) < 3000) return;
         for (int i = 0; i < jobs.size(); i++) {
-            Job j = jobs.get(i);
-            if (!j.name.equals(k) || slot.index == j.inputSlot || j.end <= now) continue;
-            long end = now + left;
-            if (!j.unsure && Math.abs(j.end - end) < 3000) return;
+            if (jobs.get(i) != j) continue;
             jobs.set(i, new Job(j.name, j.display, Math.min(j.start, end - 1), end, j.inputSlot, false));
             saveJobs();
             return;
@@ -366,6 +389,7 @@ public final class ProcessorBars {
 
     private static final Pattern CANCEL_TITLE = Pattern.compile("(?i)cancel\\s+processing\\s+slot\\s*(\\d+)");
     private String clickedJob;
+    private Job clickedJobExact;
     private long clickedJobAt;
 
     /** A click in a "Cancel Processing Slot N" menu: Confirm drops that job. True = it was that menu. */
@@ -378,12 +402,15 @@ public final class ProcessorBars {
         List<Job> running = new ArrayList<>(jobs.stream().filter(j -> j.end > now).toList());
         running.sort(java.util.Comparator.comparingLong(Job::start));
         Job gone = null;
-        // the job you clicked in the Processor just before (newest of that name), else the slot number's job (jobs fill slots in order)
-        if (clickedJob != null && now - clickedJobAt < 120_000)
-            for (Job j : running) if (j.name.equals(clickedJob)) gone = j;
+        // the job you clicked in the Processor just before (that slot's own job, else the newest of that name), else the slot number's job (jobs fill slots in order)
+        if (clickedJob != null && now - clickedJobAt < 120_000) {
+            if (clickedJobExact != null && running.contains(clickedJobExact)) gone = clickedJobExact;
+            else for (Job j : running) if (j.name.equals(clickedJob)) gone = j;
+        }
         int n = Integer.parseInt(m.group(1));
         if (gone == null && n >= 1 && n <= running.size()) gone = running.get(n - 1);
         clickedJob = null;
+        clickedJobExact = null;
         if (gone == null) return true;
         jobs.remove(gone);
         saveJobs();
@@ -404,14 +431,15 @@ public final class ProcessorBars {
             long[] s = seen.computeIfAbsent(k, x -> new long[] {now, left});
             if (total <= 0) {
                 // No total on the item: a job we started with this name, else the most time left we've seen.
-                for (Job j : jobs) if (j.name.equals(key(st))) { total = j.end - j.start; break; }
+                Job j = jobFor(slot, st);
+                if (j != null) total = j.end - j.start;
                 if (total <= 0) total = s[1] = Math.max(s[1], left);
             }
             return total <= 0 ? 1 : Mth.clamp(1 - left / (double) total, 0, 1);
         }
         // No timer in the lore: match a job we started by name (never the input slot itself).
-        for (Job j : jobs) if (j.name.equals(key(st)) && slot.index != j.inputSlot) return j.progress(now);
-        return -1;
+        Job j = jobFor(slot, st);
+        return j != null ? j.progress(now) : -1;
     }
 
     private double allProgress(long now) {
@@ -457,8 +485,7 @@ public final class ProcessorBars {
             String t;
             if (p >= 1) t = "✔";
             else {
-                Job j = null;
-                for (Job jj : pb.jobs) if (jj.name.equals(key(stack))) { j = jj; break; }
+                Job j = pb.jobFor(slot, stack);
                 long left = findTime(stack, compile(pb.leftRegex.get()));
                 if (left < 0 && j != null) left = (pb.barMode.get() == BarMode.AllAtOnce ? pb.lastEnd() : j.end) - now;
                 if (left < 0) return;
