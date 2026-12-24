@@ -229,6 +229,17 @@ public final class MenuSearch {
             else if (onIcon || (mouseX >= cx - 3 - sw && mouseX < cx && mouseY >= y && mouseY < y + h)) g.setTooltipForNextFrame(Component.literal(tierInfo), mouseX, mouseY);
         }
 
+        /**
+         * Only the keep / clear buttons count as "under the mouse": the screen gives a click to the first widget under
+         * it, and this frame is added before the text box it surrounds, so it would take every click on the box and
+         * the box could never be clicked to type in.
+         */
+        @Override
+        public boolean isMouseOver(double mx, double my) {
+            if (my < getY() || my >= getY() + getHeight()) return false;
+            return (mx >= keepX() && mx < keepX() + KEEP_W) || (mx >= clearX() && mx < clearX() + CLEAR_W);
+        }
+
         @Override
         public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
             double mx = event.x(), my = event.y();
