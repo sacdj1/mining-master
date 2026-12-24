@@ -70,6 +70,24 @@ public class FallPreventer extends Module {
         .build()
     );
 
+    private final Setting<Boolean> learnDamage = sgGeneral.add(new BoolSetting.Builder()
+        .name("learn-fall-damage")
+        .description("Health mode: after each fall, compare the damage you really took with the vanilla damage and keep the ratio in fall-damage-factor (DiamondFire armour like Mining Boots lowers it). Lower readings bring it down slowly, higher ones at once.")
+        .defaultValue(true)
+        .visible(() -> check.get() == Check.Health)
+        .build()
+    );
+
+    private final Setting<Double> damageFactor = sgGeneral.add(new DoubleSetting.Builder()
+        .name("fall-damage-factor")
+        .description("Health mode: the share of vanilla fall damage you really take (1 = all of it, 0.5 = half). Learned with learn-fall-damage, or set it yourself.")
+        .defaultValue(1)
+        .range(0.05, 2)
+        .sliderRange(0.1, 1)
+        .visible(() -> check.get() == Check.Health)
+        .build()
+    );
+
     private final Setting<Boolean> softLandings = sgGeneral.add(new BoolSetting.Builder()
         .name("soft-landings")
         .description("Landing in water, on slime, in cobwebs or powder snow counts as safe.")
@@ -174,6 +192,51 @@ public class FallPreventer extends Module {
 
     // The check
 
+    // ---- learning the real fall damage
+
+    private float airFall, healthBefore;
+    private boolean wasAir;
+    private int landedTicks = -1;
+    private double landedPredicted, landedFall;
+    private float landedLow;
+
+    @meteordevelopment.orbit.EventHandler
+    private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Post event) {
+        var p = mc.player;
+        if (p == null || !learnDamage.get() || check.get() != Check.Health) { landedTicks = -1; return; }
+        if (!p.onGround()) {
+            if (!p.isInWater() && !p.isInLava() && !p.getAbilities().flying && !p.isFallFlying()) airFall = Math.max(airFall, (float) p.fallDistance);
+            else airFall = 0;
+            healthBefore = p.getHealth() + p.getAbsorptionAmount();
+            wasAir = true;
+            return;
+        }
+        if (wasAir) {
+            wasAir = false;
+            double safe = p.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), mult = p.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
+            double predicted = Math.ceil((airFall - safe) * mult);
+            BlockState under = mc.level.getBlockState(p.blockPosition().below());
+            boolean soft = p.isInWater() || under.is(Blocks.SLIME_BLOCK) || under.is(Blocks.HAY_BLOCK) || under.is(Blocks.HONEY_BLOCK) || p.isInPowderSnow;
+            if (predicted >= 2 && !soft) { landedTicks = 0; landedPredicted = predicted; landedFall = airFall; landedLow = healthBefore; }
+            airFall = 0;
+        }
+        if (landedTicks < 0) return;
+        // the server's health update can take a few ticks: take the lowest health within half a second
+        landedLow = Math.min(landedLow, p.getHealth() + p.getAbsorptionAmount());
+        if (++landedTicks < 10) return;
+        landedTicks = -1;
+        double taken = healthBefore - landedLow;
+        if (taken <= 0 || p.isDeadOrDying() || landedLow <= 0) return; // no damage seen (or it killed you): learn nothing
+        double sample = Math.min(2, taken / landedPredicted);
+        double old = damageFactor.get();
+        double next = sample >= old ? sample : old * 0.7 + sample * 0.3; // up at once, down slowly
+        next = Math.max(0.05, Math.min(2, Math.round(next * 100) / 100.0));
+        if (Math.abs(next - old) >= 0.02) {
+            damageFactor.set(next);
+            Notices.info(this, "Fall damage: a %.0f-block fall took %.1f hearts (vanilla %.1f), fall-damage-factor now %.2f.", landedFall, taken / 2, landedPredicted / 2, next);
+        }
+    }
+
     /** True if Fall Preventer is on and breaking this block could make you fall too far. */
     public static boolean blocks(BlockPos pos) {
         return blocks(pos, false);
@@ -239,7 +302,7 @@ public class FallPreventer extends Module {
         if (check.get() == Check.Distance) return fall > maxFall.get() + 1e-3;
         double safe = mc.player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
         double mult = mc.player.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
-        double damage = Math.ceil((fall - safe) * mult);
+        double damage = Math.ceil((fall - safe) * mult * damageFactor.get());
         double left = mc.player.getHealth() + mc.player.getAbsorptionAmount() - damage;
         return damage > 0 && left < Math.max(healthMargin.get(), 0.01); // never a fall that leaves 0
 
