@@ -18,13 +18,14 @@ import java.util.concurrent.CompletableFuture;
  *   .block coal_ore black            add (or change) a block, with fill colour
  *   .block coal_ore black white      ... and border colour
  *   .block coal_ore iron_ore gold    several blocks at once, all with the same colours
+ *   .block coal_ore white black iron_ore brown gray   each block with its own colours
  *   .block remove coal_ore           take it off the list
  *   .block list                      show the list
  *   .block clear                     empty the list
  */
 public class BlockCommand extends Command {
     public BlockCommand() {
-        super("block", "Add/remove blocks for Block Highlight: .block <block> [more blocks...] [fill colour] [border colour], .block remove <block>, .block list, .block clear.", "highlight");
+        super("block", "Add/remove blocks for Block Highlight: .block <block> [fill colour] [border colour] [more blocks with their colours...], .block remove <block>, .block list, .block clear.", "highlight");
     }
 
     @Override
@@ -68,21 +69,33 @@ public class BlockCommand extends Command {
                 else warning("%s isn't on the list.", w[1]);
             }
             default -> {
-                // blocks first, then up to two colours (fill, border) for all of them; the first word is always a block
-                int colorsFrom = w.length;
-                while (colorsFrom > 1 && w.length - colorsFrom < 2 && BlockHighlight.isColor(w[colorsFrom - 1])) colorsFrom--;
-                String colors = String.join(" ", java.util.Arrays.copyOfRange(w, colorsFrom, w.length));
-                List<String> lines = bh.lines();
-                for (int i = 0; i < colorsFrom; i++) {
-                    String block = w[i];
-                    if (BlockHighlight.isColor(block) && i > 0) {
-                        error("\"%s\" looks like a colour in the middle: colours go after all the blocks (.block <blocks...> [fill] [border]).", block);
-                        return;
+                // groups: one or more blocks, then up to two colours (fill, border) for the blocks of that group;
+                // the first word is always a block, blocks at the end with no colours get none
+                List<String[]> adds = new java.util.ArrayList<>(); // {block, colours}
+                List<String> pending = new java.util.ArrayList<>();
+                List<String> cols = new java.util.ArrayList<>();
+                for (int i = 0; i <= w.length; i++) {
+                    boolean colour = i < w.length && i > 0 && BlockHighlight.isColor(w[i]);
+                    if (colour) {
+                        if (pending.isEmpty() || cols.size() == 2) {
+                            error("Too many colours before \"%s\": each block (or group of blocks) takes a fill and a border colour at most.", w[i]);
+                            return;
+                        }
+                        cols.add(w[i]);
+                        continue;
                     }
+                    if (!cols.isEmpty() || i == w.length) { // a group ended
+                        String c = String.join(" ", cols);
+                        for (String blk : pending) adds.add(new String[]{blk, c});
+                        pending.clear();
+                        cols.clear();
+                    }
+                    if (i < w.length) pending.add(w[i]);
                 }
-                for (int i = 0; i < colorsFrom; i++) {
-                    String block = w[i];
-                    String line = colors.isEmpty() ? block : block + " " + colors;
+                List<String> lines = bh.lines();
+                for (String[] add : adds) {
+                    String block = add[0];
+                    String line = add[1].isEmpty() ? block : block + " " + add[1];
                     boolean replaced = lines.removeIf(l -> first(l).equals(block));
                     lines.add(line);
                     info("%s %s.", replaced ? "Updated" : "Added", line);
@@ -141,12 +154,12 @@ public class BlockCommand extends Command {
             BlockHighlight bh = module();
             if (bh != null) for (String l : bh.lines()) if (first(l).startsWith(cur)) sb.suggest(first(l));
         } else {
-            // more blocks (as long as no colour has been given yet), and the colours
+            // more blocks, and colours (up to two after each block)
             String[] done = rem.substring(0, sp).replace(',', ' ').trim().split("\\s+");
-            boolean colourGiven = false;
-            for (int i = 1; i < done.length; i++) if (BlockHighlight.isColor(done[i])) colourGiven = true;
-            for (String c : BlockHighlight.colorNames()) if (c.startsWith(cur)) sb.suggest(c);
-            if (!colourGiven) {
+            int n0 = done.length;
+            boolean twoColours = n0 >= 3 && BlockHighlight.isColor(done[n0 - 1]) && BlockHighlight.isColor(done[n0 - 2]);
+            if (!twoColours) for (String c : BlockHighlight.colorNames()) if (c.startsWith(cur)) sb.suggest(c);
+            {
                 int n = 0;
                 for (var id : BuiltInRegistries.BLOCK.keySet()) {
                     if (id.getPath().startsWith(cur)) {
