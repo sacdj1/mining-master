@@ -1258,16 +1258,9 @@ public class ItemInfo extends Module {
                 if (museumAlert.get()) info(Component.literal("Not in the museum yet: ").withStyle(ChatFormatting.RED).append(st.getHoverName().copy()));
                 if (museumToast.get()) {
                     Df d = cached(st).df;
-                    var toast = new meteordevelopment.meteorclient.utils.render.MeteorToast.Builder("Not in the museum yet")
-                        .icon(st.getItem()).text(st.getHoverName().getString() + (d != null && d.artifact ? " (artifact)" : ""))
-                        .duration(museumToastSeconds.get() * 1000L).build();
-                    // the toast only takes a plain item: show the real one (DF items are re-skinned sticks, scutes...)
-                    try {
-                        var f = toast.getClass().getDeclaredField("icon");
-                        f.setAccessible(true);
-                        f.set(toast, st.copyWithCount(1));
-                    } catch (Throwable ignored) {}
-                    mc.gui.toastManager().addToast(toast);
+                    // the whole stack, so the toast shows the item's resource-pack texture/model (DF items are re-skinned sticks, scutes...)
+                    com.sacdj.reachthrough.ItemToast.show("Not in the museum yet",
+                        st.getHoverName().getString() + (d != null && d.artifact ? " (artifact)" : ""), st, museumToastSeconds.get() * 1000L);
                 }
                 if (museumAlertSound.get()) mc.player.playSound(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(), 0.8f, 1.4f);
             }

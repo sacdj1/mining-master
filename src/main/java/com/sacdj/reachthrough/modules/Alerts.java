@@ -416,7 +416,7 @@ public class Alerts extends Module {
                 int r = rarity(sample.get(e.getKey()));
                 if (r < minRarity.get()) continue;
                 int got = e.getValue() - before;
-                fire((r >= 0 && r < RARITY.length && !RARITY[r].isEmpty() ? RARITY[r] : "Rarity " + r) + " drop", (got > 1 ? got + "x " : "") + e.getKey(), sample.get(e.getKey()).getItem());
+                fire((r >= 0 && r < RARITY.length && !RARITY[r].isEmpty() ? RARITY[r] : "Rarity " + r) + " drop", (got > 1 ? got + "x " : "") + e.getKey(), sample.get(e.getKey()));
             }
         }
         invCounts.clear();
@@ -435,7 +435,7 @@ public class Alerts extends Module {
         boolean on = !held.isEmpty() && mc.player.getCooldowns().isOnCooldown(held);
         if (on) cooldownItem = held.copy();
         else if (wasOnCooldown && !cooldownItem.isEmpty()) {
-            fire("Ready", cooldownItem.getHoverName().getString() + " is off cooldown", cooldownItem.getItem());
+            fire("Ready", cooldownItem.getHoverName().getString() + " is off cooldown", cooldownItem);
         }
         wasOnCooldown = on;
     }
@@ -601,9 +601,12 @@ public class Alerts extends Module {
     }
 
     /** The built-in alerts. */
-    private void fire(String title, String text, Item icon) {
+    private void fire(String title, String text, Item icon) { fire(title, text, new net.minecraft.world.item.ItemStack(icon)); }
+
+    /** With the whole stack, so the toast shows the item's resource-pack texture/model. */
+    private void fire(String title, String text, net.minecraft.world.item.ItemStack icon) {
         if (sound.get()) playDefault(1);
-        if (toast.get()) mc.gui.toastManager().addToast(new MeteorToast.Builder(title).icon(icon).text(text).build());
+        if (toast.get()) com.sacdj.reachthrough.ItemToast.show(title, text, icon);
         if (systemNotif.get()) AlertOutput.system(title, text, focusMode.get());
         if (hudText.get()) AlertOutput.hud(Component.literal(title + ": " + text), hudSeconds.get());
         if (tts.get()) AlertOutput.speak(title + ": " + text);
