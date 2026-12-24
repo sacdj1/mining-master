@@ -49,6 +49,42 @@ public class TabStatsHud extends HudElement {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> showSymbols = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-symbols")
+        .description("Put each stat's symbol (\u2600 Break Power, \u26CF Break Speed, \u2663 Luck, or the one after = in the stats list) in front of it.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> showNames = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-names")
+        .description("Write each stat's name (off: only the symbol and the number).")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> colorCoded = sgGeneral.add(new BoolSetting.Builder()
+        .name("color-coded")
+        .description("Each of Break Power, Break Speed and Luck has its own colour (symbol and number). Off: every number uses value-color.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<SettingColor> powerColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("break-power-color")
+        .defaultValue(new SettingColor(255, 170, 40))
+        .visible(colorCoded::get)
+        .build());
+
+    private final Setting<SettingColor> speedColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("break-speed-color")
+        .defaultValue(new SettingColor(85, 200, 255))
+        .visible(colorCoded::get)
+        .build());
+
+    private final Setting<SettingColor> luckColor = sgGeneral.add(new ColorSetting.Builder()
+        .name("luck-color")
+        .defaultValue(new SettingColor(85, 255, 120))
+        .visible(colorCoded::get)
+        .build());
+
     private final Setting<SettingColor> labelColor = sgGeneral.add(new ColorSetting.Builder()
         .name("label-color")
         .defaultValue(new SettingColor(170, 170, 170))
@@ -56,6 +92,7 @@ public class TabStatsHud extends HudElement {
 
     private final Setting<SettingColor> valueColor = sgGeneral.add(new ColorSetting.Builder()
         .name("value-color")
+        .description("The numbers' colour (with color-coded on: only stats without their own colour).")
         .defaultValue(new SettingColor(255, 215, 80))
         .build());
 
@@ -74,6 +111,7 @@ public class TabStatsHud extends HudElement {
     private final Setting<meteordevelopment.meteorclient.systems.hud.Alignment> alignment = Rows.alignmentSetting(sgGeneral);
 
     private Map<String, Pattern> patterns;
+    private final Map<String, String> symbols = new LinkedHashMap<>();
     private final Map<String, String> last = new LinkedHashMap<>();
     private long readAt;
     private boolean dumped;
@@ -89,12 +127,14 @@ public class TabStatsHud extends HudElement {
     private Map<String, Pattern> patterns() {
         if (patterns == null) {
             patterns = new LinkedHashMap<>();
+            symbols.clear();
             for (String s : stats.get()) {
                 if (s.isBlank()) continue;
                 int eq = s.indexOf('=');
                 String name = (eq >= 0 ? s.substring(0, eq) : s).strip();
                 String symbol = eq >= 0 ? s.substring(eq + 1).strip() : KNOWN.getOrDefault(name.toLowerCase(Locale.ROOT), "");
                 if (name.isEmpty()) continue;
+                symbols.put(name, symbol);
                 if (!symbol.isEmpty())
                     // the number, a few spaces, then the symbol ("7.901 \u26CF")
                     patterns.put(name, Pattern.compile(NUMBER + "[ \\t]{0,3}" + Pattern.quote(symbol)));
@@ -136,6 +176,17 @@ public class TabStatsHud extends HudElement {
         }
     }
 
+    /** The stat's own colour (color-coded), else value-color. */
+    private SettingColor colorOf(String name) {
+        if (colorCoded.get()) switch (name.toLowerCase(Locale.ROOT)) {
+            case "break power": return powerColor.get();
+            case "break speed": return speedColor.get();
+            case "luck": return luckColor.get();
+            default: break;
+        }
+        return valueColor.get();
+    }
+
     @Override
     public void render(HudRenderer renderer) {
         read();
@@ -143,7 +194,13 @@ public class TabStatsHud extends HudElement {
         for (String name : patterns().keySet()) {
             String v = last.get(name);
             if (v == null && !showMissing.get()) continue;
-            rows.segments(List.of(new Rows.Seg(name + ": ", labelColor.get()), new Rows.Seg(v == null ? "?" : v, valueColor.get())));
+            SettingColor c = colorOf(name);
+            String sym = showSymbols.get() ? symbols.getOrDefault(name, "") : "";
+            List<Rows.Seg> segs = new ArrayList<>();
+            if (!sym.isEmpty()) segs.add(new Rows.Seg(sym + " ", c));
+            if (showNames.get() || sym.isEmpty()) segs.add(new Rows.Seg(name + ": ", labelColor.get()));
+            segs.add(new Rows.Seg(v == null ? "?" : v, c));
+            rows.segments(segs);
         }
         if (isInEditor() && patterns().isEmpty()) rows.text("Tab List Stats", labelColor.get());
         rows.draw(this, renderer, shadow.get(), scale.get(), alignment.get());
