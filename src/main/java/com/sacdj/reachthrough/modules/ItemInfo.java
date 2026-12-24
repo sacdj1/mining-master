@@ -833,6 +833,27 @@ public class ItemInfo extends Module {
         .visible(gearWorth::get)
         .build());
 
+    private final Setting<Boolean> learnedEnchantWorth = sgWorth.add(new BoolSetting.Builder()
+        .name("learned-enchant-worth")
+        .description("Enchants without an enchant-values rule are worth what their levels cost: the materials learned at the enchanting table (open an enchant's menu to learn its next level), level 1 up to the item's level.")
+        .defaultValue(true)
+        .visible(gearWorth::get)
+        .build());
+
+    private final Setting<Boolean> enhanceWorth = sgWorth.add(new BoolSetting.Builder()
+        .name("tier-upgrade-worth")
+        .description("Add the tier upgrades an item has had (hypercube:enhanced): the worth of the item each tier used up, from enhance-items or learned when a tool you carry goes up a tier.")
+        .defaultValue(true)
+        .visible(gearWorth::get)
+        .build());
+
+    private final Setting<List<String>> enhanceItems = sgWorth.add(new StringListSetting.Builder()
+        .name("enhance-items")
+        .description("The item each tier upgrade uses up: \"tier = item\", e.g. 1 = Mana Catalyst. Tiers not listed use what was learned in game.")
+        .defaultValue(new ArrayList<>(List.of("1 = Mana Catalyst")))
+        .visible(() -> gearWorth.get() && enhanceWorth.get())
+        .build());
+
     private final Setting<List<String>> modifierValues = sgWorth.add(new StringListSetting.Builder()
         .name("modifier-values")
         .description("What a modifier adds: \"regex = value\", checked against each modifier line Item Info finds (see Detection). First match per modifier counts.")
@@ -1440,7 +1461,7 @@ public class ItemInfo extends Module {
             GearWorth gw = tipShown(tValue) ? gearWorth(stack, d) : null;
             if (gw != null) {
                 String s = "Worth: " + (gw.missing().isEmpty() ? "" : "≥ ") + money(gw.total());
-                if (gw.recipe() > 0 && gw.extras() > 0) s += " (recipe " + money(gw.recipe()) + " + enchants/modifiers " + money(gw.extras()) + ")";
+                if (gw.recipe() > 0 && gw.extras() > 0) s += " (recipe " + money(gw.recipe()) + " + enchants/modifiers/tiers " + money(gw.extras()) + ")";
                 else if (gw.recipe() > 0) s += " (recipe)";
                 else s += " (enchants/modifiers)";
                 if (stack.getCount() > 1) s += " ×" + stack.getCount() + " = " + money(gw.total() * stack.getCount());
@@ -1903,10 +1924,13 @@ public class ItemInfo extends Module {
         if (!gearWorth.get() || d.value > 0) return null;
         var crafted = com.sacdj.reachthrough.ItemWorth.crafted(stack.getHoverName().getString());
         double recipe = crafted == null ? 0 : crafted.total();
+        List<String> missing = new ArrayList<>(crafted == null ? List.of() : crafted.missing());
         double extras = com.sacdj.reachthrough.ItemWorth.enchants(d.enchants, enchantValues.get())
             + com.sacdj.reachthrough.ItemWorth.modifiers(d.modifiers, modifierValues.get());
+        if (learnedEnchantWorth.get()) extras += com.sacdj.reachthrough.ItemWorth.learnedEnchants(d.enchants, enchantValues.get(), missing);
+        if (enhanceWorth.get()) extras += com.sacdj.reachthrough.ItemWorth.enhancements(com.sacdj.reachthrough.Enhancements.tier(stack), enhanceItems.get(), missing);
         if (recipe + extras <= 0) return null;
-        return new GearWorth(recipe + extras, recipe, extras, crafted == null ? List.of() : crafted.missing());
+        return new GearWorth(recipe + extras, recipe, extras, missing);
     }
 
     /** {inventory total, open-menu total (or -1 with no menu), held stack}. */

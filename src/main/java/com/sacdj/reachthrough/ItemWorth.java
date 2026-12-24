@@ -109,6 +109,50 @@ public final class ItemWorth {
         return total;
     }
 
+    /** One of an item: its sell value, else what its recipe costs; what isn't known goes into missing. */
+    private static double materialWorth(String name, List<String> missing) {
+        double v = value(name);
+        if (v > 0) return v;
+        Worth w = crafted(name);
+        if (w == null) { if (!missing.contains(name.trim())) missing.add(name.trim()); return 0; }
+        for (String m : w.missing()) if (!missing.contains(m)) missing.add(m);
+        return w.total();
+    }
+
+    /**
+     * Enchants with no rule in enchant-values: what their levels cost, from the costs learned at the enchanting table
+     * (Enchants), level 1 up to the item's level. Levels not learned yet go into missing ("Fortune IV").
+     */
+    public static double learnedEnchants(List<String[]> enchants, List<String> rules, List<String> missing) {
+        double total = 0;
+        for (String[] e : enchants) {
+            boolean ruled = false;
+            for (String rule : rules) {
+                int eq = rule.indexOf('=');
+                if (eq > 0 && rule.substring(0, eq).trim().equalsIgnoreCase(e[0])) { ruled = true; break; }
+            }
+            if (ruled) continue;
+            int lvl = e[1].isEmpty() ? 1 : (int) Math.round(number(e[1]));
+            for (int l = 1; l <= lvl; l++) {
+                java.util.Map<String, Integer> cost = Enchants.cost(e[0], l);
+                if (cost == null) { missing.add(Enchants.name(e[0]) + " " + Progression.roman(l)); continue; }
+                for (var c : cost.entrySet()) total += materialWorth(c.getKey(), missing) * c.getValue();
+            }
+        }
+        return total;
+    }
+
+    /** Tier upgrades 1..tier: the worth of the item each one used up (Enhancements); unknown tiers go into missing. */
+    public static double enhancements(int tier, List<String> rules, List<String> missing) {
+        double total = 0;
+        for (int t = 1; t <= tier; t++) {
+            String item = Enhancements.itemFor(t, rules);
+            if (item == null) { missing.add("tier " + t + " upgrade item"); continue; }
+            total += materialWorth(item, missing);
+        }
+        return total;
+    }
+
     /** "regex = value" against each modifier line: every match adds its value. */
     public static double modifiers(List<String> modifiers, List<String> rules) {
         double total = 0;

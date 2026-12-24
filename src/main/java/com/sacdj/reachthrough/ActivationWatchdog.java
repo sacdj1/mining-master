@@ -67,6 +67,7 @@ public class ActivationWatchdog {
         }
         Recipes.tick();
         Enchants.tick();
+        Enhancements.tick();
         Stations.tick();
         SelectionColorSync.tick();
         Backpacks.tick();
