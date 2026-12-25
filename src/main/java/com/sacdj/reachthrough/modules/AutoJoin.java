@@ -165,6 +165,7 @@ public class AutoJoin extends Module {
             return;
         }
         ServerData data = new ServerData(addr, addr, ServerData.Type.OTHER);
+        if (aj.acceptPacks.get()) data.setResourcePackStatus(ServerData.ServerPackStatus.ENABLED); // packs allowed from the start
         autoJoined = true;
         ConnectScreen.startConnecting(title, mc, ServerAddress.parseString(addr), data, false, null);
     }

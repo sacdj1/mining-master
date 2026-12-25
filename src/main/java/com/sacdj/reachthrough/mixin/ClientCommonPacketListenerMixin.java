@@ -19,7 +19,12 @@ public abstract class ClientCommonPacketListenerMixin {
     @Inject(method = "handleResourcePackPush", at = @At("HEAD"))
     private void reachthrough$autoAcceptPack(ClientboundResourcePackPushPacket packet, CallbackInfo ci) {
         if (serverData != null && AutoJoin.autoAcceptPacks()) {
-            serverData.setResourcePackStatus(ServerData.ServerPackStatus.ENABLED);
+            if (serverData.getResourcePackStatus() != ServerData.ServerPackStatus.ENABLED) {
+                serverData.setResourcePackStatus(ServerData.ServerPackStatus.ENABLED);
+                // The pack downloader was set up at connect time from the old status (Prompt = wait for an answer).
+                // No prompt is shown now, so give it the answer, or the pack is queued and never downloaded.
+                net.minecraft.client.Minecraft.getInstance().getDownloadedPackSource().allowServerPacks();
+            }
         }
     }
 }
