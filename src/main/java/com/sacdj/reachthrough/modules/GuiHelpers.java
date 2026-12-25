@@ -433,6 +433,13 @@ public class GuiHelpers extends Module {
         .defaultValue(true)
         .build());
 
+    public final Setting<Boolean> processorOutputTotals = sgProcessor.add(new BoolSetting.Builder()
+        .name("processor-output-totals")
+        .description("The panel shows how much comes out of all of it (5 inputs = 1 roll: 65 Water Stone = 13 rolls = ×13), and for chance outputs about how many to expect. Off: per roll (×1).")
+        .defaultValue(true)
+        .visible(processorOutputs::get)
+        .build());
+
     private final SettingGroup sgBackpacks = settings.createGroup("Backpacks");
 
     public final Setting<Boolean> readBackpacks = sgBackpacks.add(new BoolSetting.Builder()

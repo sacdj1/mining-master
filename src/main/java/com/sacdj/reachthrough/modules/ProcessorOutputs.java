@@ -60,7 +60,7 @@ public final class ProcessorOutputs {
         for (Entry e : list) {
             w = Math.max(w, 2 * PAD + 18 + font.width(e.name() + (e.count() > 1 ? "  ×" + e.count() : "")));
             int ow = 2 * PAD + 18;
-            for (var o : e.outputs()) ow += OUT + 2 + (int) (font.width(label(o, reveal)) * 0.75f) + 6;
+            for (var o : e.outputs()) ow += OUT + 2 + (int) (font.width(label(o, reveal, rolls(e, gh))) * 0.75f) + 6;
             w = Math.max(w, ow);
         }
         w = Math.min(w, 220);
@@ -101,7 +101,7 @@ public final class ProcessorOutputs {
                 } else {
                     g.text(font, "?", ox + 3, oy + 2, 0xFFFF55FF, true);
                 }
-                String t = label(o, reveal);
+                String t = label(o, reveal, rolls(e, gh));
                 int tx = ox + OUT + 2;
                 g.pose().pushMatrix();
                 g.pose().translate(tx, oy + 3);
@@ -113,7 +113,11 @@ public final class ProcessorOutputs {
                     tip = new ArrayList<>();
                     if (look != null) tip.add(look.getHoverName());
                     else tip.add(Component.literal(chance ? "Hidden chance output" : o.id()).withColor(0xFF55FF));
-                    tip.add(Component.literal(o.count() + " per job" + (chance ? " · " + pct(100 / o.oneIn()) + " chance (1 in " + trim(o.oneIn()) + ")" : ""))
+                    tip.add(Component.literal(o.count() + " per roll" + (chance ? " · " + pct(100 / o.oneIn()) + " chance (1 in " + trim(o.oneIn()) + ")" : ""))
+                        .withColor(SavedRecipes.DIM & 0xFFFFFF));
+                    int r = e.count() / 5;
+                    if (r > 0) tip.add(Component.literal(e.count() + " in = " + r + " roll" + (r == 1 ? "" : "s") + " (5 each) \u2192 "
+                        + (chance ? "about " + trim(o.count() * r / o.oneIn()) + " expected" : "\u00D7" + o.count() * r) + (e.count() % 5 > 0 ? ", " + e.count() % 5 + " left over" : ""))
                         .withColor(SavedRecipes.DIM & 0xFFFFFF));
                 }
                 ox += ow + 6;
@@ -123,10 +127,18 @@ public final class ProcessorOutputs {
         if (tip != null) g.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
     }
 
-    private static String label(ItemLooks.Output o, boolean reveal) {
+    /** Rolls for processor-output-totals (inputs / 5), or 1 to show per roll. */
+    private static int rolls(Entry e, GuiHelpers gh) {
+        return gh.processorOutputTotals.get() ? Math.max(1, e.count() / 5) : 1;
+    }
+
+    private static String label(ItemLooks.Output o, boolean reveal, int rolls) {
         boolean chance = o.oneIn() > 1;
-        String t = (o.count() > 1 ? "×" + o.count() : "") + (chance ? (o.count() > 1 ? " " : "") + pct(100 / o.oneIn()) : "");
-        return t.isEmpty() ? "×1" : t;
+        if (chance) {
+            String t = (o.count() > 1 ? "×" + o.count() + " " : "") + pct(100 / o.oneIn());
+            return rolls > 1 ? t + " ~" + trim(o.count() * rolls / o.oneIn()) : t;
+        }
+        return "×" + o.count() * rolls;
     }
 
     private static String pct(double p) {
