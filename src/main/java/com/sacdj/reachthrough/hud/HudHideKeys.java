@@ -57,6 +57,7 @@ public final class HudHideKeys {
     /** Whether the HUD draws this element (replaces its plain isActive() check outside the editor). */
     public static boolean shown(HudElement e) {
         if (!e.isActive()) return false;
+        if (com.sacdj.reachthrough.OnlyOnPlot.hudHidden(e)) return false;
         Keys k = keys(e);
         if (k == null || !k.key().get().isSet() || k.mode().get() == Mode.Toggle) return true;
         boolean held = ActivationWatchdog.keysFree() && k.key().get().isPressed();

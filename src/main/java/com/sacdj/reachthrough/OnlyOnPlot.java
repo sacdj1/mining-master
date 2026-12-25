@@ -32,7 +32,18 @@ public final class OnlyOnPlot {
     private OnlyOnPlot() {}
 
     /** Adds the switch to every module of this addon. Call after the modules are added (before the config loads). */
-    private static Setting<Boolean> errorSound;
+    private static Setting<Boolean> errorSound, hidePlotHud;
+
+    /** HUD elements that only mean something on the Mining Masters plot. */
+    private static final Set<String> PLOT_HUD = Set.of("item-value", "processor-jobs", "progression", "museum", "tab-stats",
+        "plot-performance", "accessory-bag", "engineer", "block-drops", "mine-area-status", "backpacks");
+
+    /** hide-plot-hud-off-plot: a plot-only HUD element while you're known to be off the plot (the HUD editor still shows it). */
+    public static boolean hudHidden(meteordevelopment.meteorclient.systems.hud.HudElement e) {
+        if (hidePlotHud == null || !hidePlotHud.get() || !PLOT_HUD.contains(e.info.name)) return false;
+        if (Minecraft.getInstance().level == null || ServerInfo.plotPending()) return false;
+        return !ServerInfo.onPlot();
+    }
 
     public static void install() {
         if (errorSound == null) {
@@ -40,6 +51,11 @@ public final class OnlyOnPlot {
             errorSound = g.add(new BoolSetting.Builder()
                 .name("plot-only-error-sound")
                 .description("A short error sound when you try to turn on a module that only works on the Mining Masters plot while you're somewhere else.")
+                .defaultValue(true)
+                .build());
+            hidePlotHud = g.add(new BoolSetting.Builder()
+                .name("hide-plot-hud-off-plot")
+                .description("Hide the HUD elements that only matter on the Mining Masters plot (item value, processor, progression, museum, tab list stats, plot performance, accessory bag, engineer, block drops, mine area, backpacks) everywhere else: other DF plots, other servers, singleplayer. The HUD editor still shows them.")
                 .defaultValue(true)
                 .build());
         }
