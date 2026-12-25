@@ -87,6 +87,7 @@ public class ReachThroughAddon extends MeteorAddon {
         SelectionColorSync.install();
         AutoClickerSpam.install();
         ChatCopy.install();
+        HideReloadScreen.install();
         ChatStackGuard.install();
         GuiColors.install();
         AsteroidDefaults.install();

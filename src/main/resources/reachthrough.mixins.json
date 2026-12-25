@@ -35,6 +35,7 @@
     "AsteroidHudEditorMixin",
     "AsteroidHudElementMixin",
     "AsteroidHudMixin",
+    "LoadingOverlayMixin",
     "AsteroidBetterChatMixin",
     "AbstractSoundInstanceAccessor",
     "ChatComponentAccessor",
