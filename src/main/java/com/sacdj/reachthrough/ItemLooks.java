@@ -98,6 +98,28 @@ public final class ItemLooks {
         return name.replaceAll("\\p{Cf}", "").trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** Names of every DF item seen so far (on the plot, in menus, in your inventory), each word capitalised, sorted. */
+    public static java.util.List<String> knownNames() {
+        load();
+        java.util.TreeSet<String> out = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (String n : ids.keySet()) {
+            if (n.isBlank()) continue;
+            StringBuilder sb = new StringBuilder();
+            for (String w : n.split(" ")) {
+                if (sb.length() > 0) sb.append(' ');
+                sb.append(w.isEmpty() ? w : Character.toUpperCase(w.charAt(0)) + w.substring(1));
+            }
+            out.add(sb.toString());
+        }
+        return new java.util.ArrayList<>(out);
+    }
+
+    /** The hypercube id of the item with this name, or null if never seen. */
+    public static String idOf(String name) {
+        load();
+        return ids.get(nameKey(name));
+    }
+
     /** What an item with this name looks like, or null if never seen. */
     public static ItemStack byName(String name) {
         load();

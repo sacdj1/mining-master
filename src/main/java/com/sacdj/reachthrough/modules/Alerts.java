@@ -253,6 +253,13 @@ public class Alerts extends Module {
         .visible(rareDrop::get)
         .build());
 
+    public final Setting<List<String>> rareIgnore = sgWhen.add(new StringListSetting.Builder()
+        .name("rare-drop-ignore")
+        .description("Items that never count as a rare drop, by name or hypercube id (any case). Easiest with .rareignore <item>, which suggests every item the mod has seen in the game.")
+        .defaultValue(new ArrayList<>())
+        .visible(rareDrop::get)
+        .build());
+
     private final Setting<Boolean> cooldownReady = sgWhen.add(new BoolSetting.Builder()
         .name("cooldown-ready")
         .description("The item you're holding came off cooldown (e.g. snowballs).")
@@ -414,7 +421,7 @@ public class Alerts extends Module {
                 int before = invCounts.getOrDefault(e.getKey(), 0);
                 if (e.getValue() <= before) continue;
                 int r = rarity(sample.get(e.getKey()));
-                if (r < minRarity.get()) continue;
+                if (r < minRarity.get() || ignored(e.getKey(), sample.get(e.getKey()))) continue;
                 int got = e.getValue() - before;
                 fire((r >= 0 && r < RARITY.length && !RARITY[r].isEmpty() ? RARITY[r] : "Rarity " + r) + " drop", (got > 1 ? got + "x " : "") + e.getKey(), sample.get(e.getKey()));
             }
@@ -422,6 +429,21 @@ public class Alerts extends Module {
         invCounts.clear();
         invCounts.putAll(counts);
         haveBaseline = true;
+    }
+
+    /** On the rare-drop-ignore list (by name or hypercube id)? */
+    public boolean ignored(String name, ItemStack st) {
+        String n = clean(name), id = com.sacdj.reachthrough.ItemIds.id(st);
+        for (String s : rareIgnore.get()) {
+            String c = clean(s);
+            if (c.isEmpty()) continue;
+            if (c.equals(n) || (!id.isEmpty() && c.replace(' ', '_').equals(id.toLowerCase(java.util.Locale.ROOT)))) return true;
+        }
+        return false;
+    }
+
+    private static String clean(String s) {
+        return s.replaceAll("\\p{Cf}", "").replaceAll("\u00A7.", "").trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private static int rarity(ItemStack st) {
