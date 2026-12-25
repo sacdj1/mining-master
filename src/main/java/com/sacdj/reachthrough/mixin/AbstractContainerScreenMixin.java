@@ -70,6 +70,12 @@ public abstract class AbstractContainerScreenMixin {
         if (com.sacdj.reachthrough.modules.SavedRecipes.onMouseDragged((AbstractContainerScreen<?>) (Object) this, event)) cir.setReturnValue(true);
     }
 
+    /** Crafting Helper: the wheel over the panel scrolls it / changes the xN fill amount (vanilla only gives it to slots). */
+    @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)
+    private void reachthrough$scrollPanel(double mx, double my, double h, double v, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+        if (com.sacdj.reachthrough.modules.SavedRecipes.onMouseScrolled((AbstractContainerScreen<?>) (Object) this, mx, my, h, v)) cir.setReturnValue(true);
+    }
+
     @Inject(method = "mouseReleased", at = @At("HEAD"), cancellable = true)
     private void reachthrough$dropPanel(net.minecraft.client.input.MouseButtonEvent event, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
         if (com.sacdj.reachthrough.modules.SavedRecipes.onMouseReleased((AbstractContainerScreen<?>) (Object) this, event)) cir.setReturnValue(true);

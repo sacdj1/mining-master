@@ -259,6 +259,12 @@ public final class SavedRecipes {
         return Draggable.onMouseReleased(scr, event);
     }
 
+    /** Container screens hand the wheel only to the hovered slot, never to their widgets: give it to our panels first. */
+    public static boolean onMouseScrolled(AbstractContainerScreen<?> scr, double mx, double my, double h, double v) {
+        for (var c : scr.children()) if (c instanceof Draggable d && d.visible && d.isMouseOver(mx, my) && d.mouseScrolled(mx, my, h, v)) return true;
+        return false;
+    }
+
     // ---- auto-save while a recipe view is open
 
     void onTick(TickEvent.Post event) {
