@@ -51,6 +51,18 @@ public class ProcessorHud extends HudElement {
         .visible(outputs::get)
         .build());
 
+    private final Setting<Boolean> guaranteedMark = sgGeneral.add(new BoolSetting.Builder()
+        .name("guaranteed-mark")
+        .description("Mark outputs that always come out (100%, not a chance) with guaranteed-symbol. With outputs off, the job's line gets the mark when it has one.")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<String> guaranteedSymbol = sgGeneral.add(new meteordevelopment.meteorclient.settings.StringSetting.Builder()
+        .name("guaranteed-symbol")
+        .defaultValue("\u2605")
+        .visible(guaranteedMark::get)
+        .build());
+
     private final Setting<Boolean> hideWhenNone = sgGeneral.add(new BoolSetting.Builder()
         .name("hide-when-no-jobs")
         .description("Show nothing when no job is running (still shown in the HUD editor). Finished jobs waiting to be collected don't count unless finished-jobs-count is on.")
@@ -110,10 +122,11 @@ public class ProcessorHud extends HudElement {
         if (ProcessorBars.timesUnsure()) rows.text("Upgrades were reset: open the Processor to update the times", StatusHud.WARN);
         for (ProcessorBars.JobView j : jobs) {
             boolean done = j.left() <= 0;
-            rows.text(j.name() + (outputCount.get() && j.outputs() > 0 ? " \u2192" + j.outputs() : "") + "  " + (done ? "✔ done" : Math.round(j.progress() * 100) + "% · " + (j.unsure() ? "~" : "") + ProcessorBars.fmt(j.left())),
+            String mark = guaranteedMark.get() && !outputs.get() && guaranteed(j.name()) ? " " + guaranteedSymbol.get() : "";
+            rows.text(j.name() + mark + (outputCount.get() && j.outputs() > 0 ? " \u2192" + j.outputs() : "") + "  " + (done ? "✔ done" : Math.round(j.progress() * 100) + "% · " + (j.unsure() ? "~" : "") + ProcessorBars.fmt(j.left())),
                 done ? StatusHud.ON : StatusHud.INFO);
             if (bars.get()) rows.bar(j.progress(), color(j.progress()));
-            if (outputs.get()) rows.icons(outputIcons(j.name()), iconSize.get());
+            if (outputs.get()) rows.icons(outputIcons(j.name(), guaranteedMark.get() ? guaranteedSymbol.get() : null), iconSize.get());
         }
         rows.draw(this, r, shadow.get(), scale.get(), alignment.get());
     }
@@ -121,7 +134,17 @@ public class ProcessorHud extends HudElement {
     private static final Color CHANCE = new Color(255, 120, 255);
 
     /** The outputs of processing this item, as icons with "×N" / odds. */
-    private static List<Rows.Icon> outputIcons(String input) {
+    private static final Color SURE = new Color(255, 215, 70);
+
+    /** Does processing this item always give something (an output with no chance roll)? */
+    private static boolean guaranteed(String input) {
+        ItemStack in = com.sacdj.reachthrough.ItemLooks.byName(input);
+        if (in == null) return false;
+        for (var o : com.sacdj.reachthrough.ItemLooks.outputs(in)) if (o.oneIn() <= 1) return true;
+        return false;
+    }
+
+    private static List<Rows.Icon> outputIcons(String input, String sureMark) {
         List<Rows.Icon> out = new java.util.ArrayList<>();
         ItemStack in = com.sacdj.reachthrough.ItemLooks.byName(input);
         if (in == null) return out;
@@ -130,7 +153,9 @@ public class ProcessorHud extends HudElement {
             boolean chance = o.oneIn() > 1;
             ItemStack look = chance && !reveal ? null : com.sacdj.reachthrough.ItemLooks.get(o.id());
             String text = (o.count() > 1 ? "×" + o.count() + " " : "") + (chance ? pct(100 / o.oneIn()) : "");
-            out.add(new Rows.Icon(look, text.isBlank() ? "" : text.strip(), chance ? CHANCE : StatusHud.INFO));
+            boolean sure = !chance && sureMark != null && !sureMark.isBlank();
+            if (sure) text = text.strip() + (text.isBlank() ? "" : " ") + sureMark;
+            out.add(new Rows.Icon(look, text.isBlank() ? "" : text.strip(), chance ? CHANCE : sure ? SURE : StatusHud.INFO));
         }
         return out;
     }
