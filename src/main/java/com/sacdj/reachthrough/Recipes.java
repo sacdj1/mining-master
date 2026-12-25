@@ -80,11 +80,27 @@ public final class Recipes {
 
     public static Recipe get(String name) {
         load();
+        Override o = overrides().get(key(name));
+        if (o != null) {
+            if (o.none()) return null;
+            if (o.recipe() != null) return o.recipe();
+            List<Recipe> v = learnedVariants(name);
+            if (o.pick() >= 1 && o.pick() <= v.size()) return v.get(o.pick() - 1);
+        }
         return recipes.get(key(name));
     }
 
     /** Every recipe seen for this item: the one in use first, then the others. */
     public static List<Recipe> variants(String name) {
+        List<Recipe> out = new ArrayList<>(learnedVariants(name));
+        Recipe used = get(name);
+        out.removeIf(r -> r == used);
+        if (used != null) out.add(0, used);
+        return out;
+    }
+
+    /** The recipes learned from menus (and bundled), in use first: what #N in recipe-overrides counts. */
+    public static List<Recipe> learnedVariants(String name) {
         load();
         List<Recipe> out = new ArrayList<>();
         Recipe r = recipes.get(key(name));
@@ -95,7 +111,84 @@ public final class Recipes {
 
     public static Collection<Recipe> all() {
         load();
-        return recipes.values();
+        Map<String, Recipe> out = new LinkedHashMap<>();
+        for (String k : recipes.keySet()) {
+            Recipe r = get(k);
+            if (r != null) out.put(k, r);
+        }
+        for (var e : overrides().entrySet()) {
+            Recipe r = get(e.getKey());
+            if (r != null) out.putIfAbsent(e.getKey(), r);
+        }
+        return out.values();
+    }
+
+    // ---- recipe-overrides (GUI Helpers > Recipe Trees)
+
+    /** One override: a recipe of your own, none (a raw material), or pick = the N-th learned recipe. */
+    public record Override(Recipe recipe, boolean none, int pick) {}
+
+    private static List<String> overridesFrom = List.of();
+    private static Map<String, Override> overrideMap = Map.of();
+
+    /** Is this item's recipe set in recipe-overrides? */
+    public static boolean overridden(String name) {
+        return overrides().containsKey(key(name));
+    }
+
+    private static Map<String, Override> overrides() {
+        var g = com.sacdj.reachthrough.modules.GuiHelpers.s();
+        List<String> raw = g == null ? List.of() : g.recipeOverrides.get();
+        if (raw.equals(overridesFrom)) return overrideMap;
+        Map<String, Override> map = new LinkedHashMap<>();
+        for (String line : raw) {
+            Map.Entry<String, Override> e = parseOverride(line);
+            if (e != null) map.put(key(e.getKey()), e.getValue());
+        }
+        overridesFrom = new ArrayList<>(raw);
+        overrideMap = map;
+        ItemWorth.recipesChanged();
+        return map;
+    }
+
+    private static final java.util.regex.Pattern MAKES = java.util.regex.Pattern.compile("(?i)^(.+?)\\s*(?:x|\\*)\\s*(\\d+)$");
+    private static final java.util.regex.Pattern LEAD = java.util.regex.Pattern.compile("^(\\d+)\\s*x?\\s+(.+)$");
+    private static final java.util.regex.Pattern TRAIL = java.util.regex.Pattern.compile("(?i)^(.+?)\\s*(?:\\*|\\bx)\\s*(\\d+)$");
+
+    /** "Output [xN] = 3 A, B*2, C x4" / "Output = none" / "Output = #2" -> (output name, override), or null if it doesn't parse. */
+    public static Map.Entry<String, Override> parseOverride(String line) {
+        if (line == null) return null;
+        int eq = line.indexOf('=');
+        if (eq <= 0) return null;
+        String left = line.substring(0, eq).trim(), right = line.substring(eq + 1).trim();
+        int makes = 1;
+        var m = MAKES.matcher(left);
+        if (m.matches()) { left = m.group(1).trim(); makes = Math.max(1, Integer.parseInt(m.group(2))); }
+        if (left.isEmpty() || right.isEmpty()) return null;
+        if (right.equalsIgnoreCase("none") || right.equalsIgnoreCase("raw")) return Map.entry(left, new Override(null, true, 0));
+        if (right.matches("#\\d+")) return Map.entry(left, new Override(null, false, Integer.parseInt(right.substring(1))));
+        List<String> cells = new ArrayList<>();
+        for (String part : right.split("[,;+]")) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            int n = 1;
+            var lm = LEAD.matcher(p);
+            var tm = TRAIL.matcher(p);
+            if (lm.matches()) { n = Integer.parseInt(lm.group(1)); p = lm.group(2).trim(); }
+            else if (tm.matches()) { n = Integer.parseInt(tm.group(2)); p = tm.group(1).trim(); }
+            if (n <= 0 || p.isEmpty()) continue;
+            cells.add(n == 1 ? p : p + "*" + n);
+        }
+        if (cells.isEmpty()) return null;
+        while (cells.size() < 9) cells.add("");
+        return Map.entry(left, new Override(new Recipe(left, makes, cells.toArray(new String[0]), ""), false, 0));
+    }
+
+    /** The override line for this recipe (as .recipe set writes it). */
+    public static String overrideLine(Recipe r) {
+        List<String> parts = new ArrayList<>();
+        r.ingredients().forEach((n, c) -> parts.add(c == 1 ? n : c + " " + n));
+        return r.output() + (r.count() > 1 ? " x" + r.count() : "") + " = " + String.join(", ", parts);
     }
 
     private static void load() {

@@ -685,6 +685,18 @@ public class GuiHelpers extends Module {
         .visible(searchBar::get)
         .build());
 
+    // ---- recipe trees: your own recipes, over the ones learned from the recipe menus
+
+    private final SettingGroup sgTrees = settings.createGroup("Recipe Trees");
+
+    public final Setting<java.util.List<String>> recipeOverrides = sgTrees.add(new meteordevelopment.meteorclient.settings.StringListSetting.Builder()
+        .name("recipe-overrides")
+        .description("Your own recipes, used instead of the learned ones by goals (Progression), item worth and the Crafting Helper. One per line: "
+            + "\"Steel Ingot = 3 Iron Ingot, 4 Coal, 2 Anthracite\" (makes 1), \"Glue x2 = Bone, Raw Resin\" (makes 2), "
+            + "\"Wood = none\" (a raw material: its tree stops there), \"Glue = #2\" (use the 2nd recipe seen for it, see .recipe Glue). Or use .recipe set / reset.")
+        .defaultValue(new java.util.ArrayList<>())
+        .build());
+
     // ---- keys: each one switches one helper on / off (in menus too)
 
     private final SettingGroup sgKeys = settings.createGroup("Toggle Keys");
