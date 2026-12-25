@@ -109,6 +109,7 @@ public final class Huds {
         hud.register(GuardsHud.INFO);
         hud.register(TabStatsHud.INFO);
         hud.register(NotesHud.INFO);
+        hud.register(BlockDropsHud.INFO);
         hud.register(PlotPerformanceHud.INFO);
         hud.register(ITEM_VALUE);
         hud.register(PROCESSOR);

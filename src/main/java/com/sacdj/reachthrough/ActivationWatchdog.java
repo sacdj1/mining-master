@@ -68,6 +68,7 @@ public class ActivationWatchdog {
         Recipes.tick();
         Enchants.tick();
         Enhancements.tick();
+        BlockDrops.tick();
         Stations.tick();
         SelectionColorSync.tick();
         Backpacks.tick();
@@ -77,6 +78,18 @@ public class ActivationWatchdog {
         com.sacdj.reachthrough.commands.KeyConflictsCommand.tick();
         tick++;
         AutoJoin.tick(net.minecraft.client.Minecraft.getInstance());
+    }
+
+    /** Block Drops: your own breaks (before the block goes), and blocks near you turning to air (any way of mining). */
+    @EventHandler
+    private void onBreakBlock(meteordevelopment.meteorclient.events.entity.player.BreakBlockEvent event) {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.level != null && !event.isCancelled()) BlockDrops.broke(event.blockPos, mc.level.getBlockState(event.blockPos));
+    }
+
+    @EventHandler
+    private void onBlockUpdate(meteordevelopment.meteorclient.events.world.BlockUpdateEvent event) {
+        BlockDrops.changed(event.pos, event.oldState, event.newState);
     }
 
     /** First thing in each frame's 3D render: overlays start a fresh colour list (OverlayColors). */
