@@ -645,7 +645,14 @@ public class GuiHelpers extends Module {
 
     public final Setting<Boolean> searchAllMenus = sgSearch.add(new BoolSetting.Builder()
         .name("search-all-menus")
-        .description("The search bar in every menu (chests, backpacks, shops...), searching your own items in it too. Recipe menus (search-menus) only search the menu.")
+        .description("The search bar in every menu (chests, backpacks, shops, the processor, enchanting...), searching your own items in it too. Recipe menus (search-menus) only search the menu unless recipe-menus-search-yours is on.")
+        .defaultValue(true)
+        .visible(searchBar::get)
+        .build());
+
+    public final Setting<Boolean> recipeMenusSearchYours = sgSearch.add(new BoolSetting.Builder()
+        .name("recipe-menus-search-yours")
+        .description("In recipe / book menus (search-menus) the search bar greys out your own items too, not just the menu's.")
         .defaultValue(false)
         .visible(searchBar::get)
         .build());

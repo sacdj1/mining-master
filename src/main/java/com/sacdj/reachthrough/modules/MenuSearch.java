@@ -76,7 +76,7 @@ public final class MenuSearch {
 
     /** Your own inventory rows are searched too (your inventory screen, and non-recipe menus). */
     private static boolean searchesYours(AbstractContainerScreen<?> scr) {
-        return scr != null && !recipeMenu(scr);
+        return scr != null && (!recipeMenu(scr) || GuiHelpers.s().recipeMenusSearchYours.get());
     }
 
     /** From SavedRecipes.onInit's hook (AbstractContainerScreenMixin init). */
@@ -237,7 +237,8 @@ public final class MenuSearch {
         for (Slot s : on.getMenu().slots) {
             if ((s.container == mc.player.getInventory() && !yours) || !s.hasItem() || filler(s.getItem()) || button(s.getItem())) continue;
             ItemStack st = s.getItem();
-            if (matches(st, q, 1)) n += yours ? st.getCount() : 1; // your items: how many; a recipe menu: how many entries
+            boolean byAmount = s.container == mc.player.getInventory() || !recipeMenu(on);
+            if (matches(st, q, 1)) n += byAmount ? st.getCount() : 1; // items: how many; a recipe menu's entries: how many entries
             else inPacks += inBackpack(st, q);
         }
         return n;
