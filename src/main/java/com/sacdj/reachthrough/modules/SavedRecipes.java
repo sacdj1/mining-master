@@ -415,6 +415,8 @@ public final class SavedRecipes {
         Map<String, Integer> have = new LinkedHashMap<>();
         for (Slot sl : invSlots(scr)) if (sl.hasItem()) have.merge(nameOf(sl.getItem()), sl.getItem().getCount(), Integer::sum);
         for (int idx : GRID) { Slot sl = slot(scr, idx); if (sl != null && sl.hasItem()) have.merge(nameOf(sl.getItem()), sl.getItem().getCount(), Integer::sum); }
+        ItemStack held = scr.getMenu().getCarried(); // on the cursor: fillStep puts it in first
+        if (!held.isEmpty()) have.merge(nameOf(held), held.getCount(), Integer::sum);
         int k = Integer.MAX_VALUE;
         Map<String, Integer> per = new LinkedHashMap<>();
         for (ItemStack st : s.grid) {
@@ -427,6 +429,26 @@ public final class SavedRecipes {
         return k;
     }
 
+    /** " (missing 2 Netherite Ingot, 3 in backpacks)" for one craft of the recipe, or "". */
+    private String missingText(AbstractContainerScreen<?> scr, Saved s) {
+        Map<String, Integer> have = new LinkedHashMap<>();
+        for (Slot sl : invSlots(scr)) if (sl.hasItem()) have.merge(nameOf(sl.getItem()), sl.getItem().getCount(), Integer::sum);
+        for (int idx : GRID) { Slot sl = slot(scr, idx); if (sl != null && sl.hasItem()) have.merge(nameOf(sl.getItem()), sl.getItem().getCount(), Integer::sum); }
+        ItemStack held = scr.getMenu().getCarried();
+        if (!held.isEmpty()) have.merge(nameOf(held), held.getCount(), Integer::sum);
+        Map<String, Integer> per = new LinkedHashMap<>();
+        for (ItemStack st : s.grid) if (!st.isEmpty()) per.merge(nameOf(st), st.getCount(), Integer::sum);
+        Map<String, Integer> packs = com.sacdj.reachthrough.Backpacks.carriedCounts();
+        List<String> parts = new ArrayList<>();
+        for (var e : per.entrySet()) {
+            int short_ = e.getValue() - have.getOrDefault(e.getKey(), 0);
+            if (short_ <= 0) continue;
+            int inPacks = packs.getOrDefault(e.getKey(), 0);
+            parts.add(short_ + " " + e.getKey() + (inPacks > 0 ? " (" + inPacks + " in backpacks: take them out)" : ""));
+        }
+        return parts.isEmpty() ? "" : " (missing " + String.join(", ", parts) + ")";
+    }
+
     /** Start filling (crafts > 0; Integer.MAX_VALUE = as many as you have) or clearing (crafts = 0). */
     void startFill(AbstractContainerScreen<?> scr, int crafts) {
         GuiHelpers gh = GuiHelpers.s();
@@ -435,7 +457,13 @@ public final class SavedRecipes {
             if (s == null) return;
             if (locked(s)) { gh.warning(lockText(tier(s)) + "."); return; }
             int max = maxFill(scr, s);
-            if (max <= 0) { gh.warning("Not enough items in your inventory for %s.", s.name); return; }
+            if (max <= 0) {
+                String missing = missingText(scr, s);
+                if (!gh.fillPartial.get()) { gh.warning("Not enough items in your inventory for %s%s.", s.name, missing); return; }
+                gh.warning("Not enough for one %s%s: putting in what you have.", s.name, missing);
+                max = 1;
+                crafts = 1;
+            }
             if (crafts > max) {
                 if (crafts != Integer.MAX_VALUE) gh.info("Only enough for %d craft%s of %s.", max, max == 1 ? "" : "s", s.name);
                 crafts = max;

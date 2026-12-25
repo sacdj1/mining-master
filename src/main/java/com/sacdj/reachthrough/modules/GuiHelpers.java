@@ -227,6 +227,13 @@ public class GuiHelpers extends Module {
         .visible(() -> craftingHelper.get() && fillButtons.get())
         .build());
 
+    public final Setting<Boolean> fillPartial = sgCraft.add(new BoolSetting.Builder()
+        .name("fill-partial")
+        .description("When you don't have enough for even one craft, a fill button still puts in what you have, and tells you what's missing (and how much of it is in your backpacks). Off = it puts nothing in.")
+        .defaultValue(true)
+        .visible(() -> craftingHelper.get() && fillButtons.get())
+        .build());
+
     public final Setting<Integer> fillSpeed = sgCraft.add(new IntSetting.Builder()
         .name("fill-clicks-per-tick")
         .description("How many menu clicks filling sends each tick. Lower it if the server drops items back.")

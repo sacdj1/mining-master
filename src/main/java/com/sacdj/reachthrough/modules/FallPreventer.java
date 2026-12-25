@@ -129,10 +129,16 @@ public class FallPreventer extends Module {
 
     private final Setting<List<String>> noFallGear = sgGeneral.add(new StringListSetting.Builder()
         .name("no-fall-damage-gear")
-        .description("Gear that stops all fall damage (by name or hypercube id, any case). While you wear one of these (armour slots or offhand), Fall Preventer never blocks a break for falling, and learn-fall-damage doesn't learn from those falls.")
-        .defaultValue(new ArrayList<>(List.of("Aero Boots")))
+        .description("Gear that stops all fall damage: part of its name (spaces and case don't matter) or its hypercube id. While you wear one of these (armour slots or offhand), Fall Preventer never blocks a break for falling, and learn-fall-damage doesn't learn from those falls.")
+        .defaultValue(new ArrayList<>(List.of("Aeroboots")))
         .build()
     );
+
+    /** A gear entry matches when its name is part of the item's name, spaces and case ignored ("Aero Boots" = Netherite Aeroboots), or it's the id. */
+    static boolean gearMatch(String name, String id, String entry) {
+        String n = name.replace(" ", "").toLowerCase(java.util.Locale.ROOT), e = entry.replace(" ", "").toLowerCase(java.util.Locale.ROOT);
+        return !e.isEmpty() && (n.contains(e) || (!id.isEmpty() && id.equalsIgnoreCase(entry.trim().replace(' ', '_'))));
+    }
 
     /** Wearing gear from no-fall-damage-gear? */
     private boolean noFallDamage() {
@@ -146,7 +152,7 @@ public class FallPreventer extends Module {
             for (String g : noFallGear.get()) {
                 String k = g.trim();
                 if (k.isEmpty()) continue;
-                if (name.equalsIgnoreCase(k) || (!id.isEmpty() && id.equalsIgnoreCase(k.replace(' ', '_')))) return true;
+                if (gearMatch(name, id, k)) return true;
             }
         }
         return false;
