@@ -34,7 +34,8 @@ public class OnJoinDf extends Module {
 
     private final Setting<List<String>> commands = sgGeneral.add(new StringListSetting.Builder()
         .name("commands")
-        .description("Sent in order when you join a plot. A plain line runs on every plot; 'plot regex => command' only on plots whose name matches, e.g. 'mining masters => /c l'.")
+        .description("Sent in order when you join a plot. A plain line runs on every plot; 'plot regex => command' only on plots whose name matches, e.g. 'mining masters => /c l'. "
+            + "A command starting with the Asteroid prefix (.) runs here instead of being sent, e.g. 'mining masters => .toggle item-info on'. Easiest with .onjoin add <command> on the plot.")
         .defaultValue(List.of())
         .build()
     );
@@ -72,6 +73,21 @@ public class OnJoinDf extends Module {
     private static final String MINING_MASTERS = "Mining Masters";
 
     private final ArrayDeque<String> queue = new ArrayDeque<>();
+    /** The plot you last joined (from DF's join message, or Mining Masters), "" if none yet. */
+    private String lastPlot = "";
+
+    public String lastPlot() {
+        return lastPlot;
+    }
+
+    public List<String> lines() {
+        return commands.get();
+    }
+
+    public void setLines(List<String> l) {
+        commands.set(l);
+        meteordevelopment.meteorclient.systems.Systems.save();
+    }
     private int timer;
     private boolean wasOnPlot;
     private long firedAt;
@@ -117,7 +133,19 @@ public class OnJoinDf extends Module {
         if (queue.isEmpty() || mc.player == null || mc.getConnection() == null) return;
         if (!df) { queue.clear(); return; }
         if (timer-- > 0) return;
-        ChatUtils.sendPlayerMsg(queue.poll());
+        String cmd = queue.poll();
+        String prefix = meteordevelopment.meteorclient.systems.config.Config.get().prefix.get();
+        if (!prefix.isEmpty() && cmd.startsWith(prefix)) {
+            // an Asteroid command: run it here, never send it to the server
+            try {
+                meteordevelopment.meteorclient.commands.Commands.dispatch(cmd.substring(prefix.length()));
+            } catch (Exception e) {
+                Notices.warn(this, "On join: %s failed (%s)", cmd, e.getMessage());
+            }
+            timer = 1; // local: no need to wait like for the server
+            return;
+        }
+        ChatUtils.sendPlayerMsg(cmd);
         timer = delay.get();
     }
 
@@ -125,6 +153,7 @@ public class OnJoinDf extends Module {
         // the join message and the Mining Masters detection can both see the same join
         if (System.currentTimeMillis() - firedAt < 5_000) return;
         firedAt = System.currentTimeMillis();
+        lastPlot = plot;
         queue.clear();
         for (String line : commands.get()) {
             String cmd = line.strip();
