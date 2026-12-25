@@ -39,6 +39,7 @@ public final class ProcessorBars {
     private final Setting<BarMode> barMode;
     private final Setting<Boolean> summary;
     private final Setting<Boolean> timeText;
+    private final Setting<Integer> textBackground;
     private final Setting<Boolean> outputCount;
     private final Setting<ColorMode> colorMode;
     private final Setting<SettingColor> barColor;
@@ -75,6 +76,13 @@ public final class ProcessorBars {
             .name("processor-time-left")
             .description("Small time-left text on the item (e.g. 1:20), or ✔ when done.")
             .defaultValue(false)
+            .build());
+        textBackground = sgGeneral.add(new meteordevelopment.meteorclient.settings.IntSetting.Builder()
+            .name("processor-text-background")
+            .description("A dark background behind the small time-left and \u2192N text on Processor items, so it reads over the item. How dark: 0 = none, 255 = solid black.")
+            .defaultValue(120)
+            .range(0, 255)
+            .sliderRange(0, 255)
             .build());
         outputCount = sgGeneral.add(new BoolSetting.Builder()
             .name("processor-output-count")
@@ -231,8 +239,17 @@ public final class ProcessorBars {
         if (underTime) g.pose().translate(x + 1, y + 1 + font.lineHeight * 0.5f + 0.5f);
         else g.pose().translate(x + 16 - font.width(s) * 0.5f, y + 1);
         g.pose().scale(0.5f, 0.5f);
+        backdrop(g, font, s);
         g.text(font, s, 0, 0, 0xFF7CFF8A, true);
         g.pose().popMatrix();
+    }
+
+    /** processor-text-background: a dark box behind small text (drawn in the text's own scaled space). */
+    private static void backdrop(GuiGraphicsExtractor g, Font font, String s) {
+        ProcessorBars pb = get();
+        int a = pb == null ? 0 : pb.textBackground.get();
+        if (a <= 0) return;
+        g.fill(-1, -1, font.width(s) + 1, font.lineHeight - 1, a << 24);
     }
 
     private static String key(ItemStack st) {
@@ -538,6 +555,7 @@ public final class ProcessorBars {
             g.pose().pushMatrix();
             g.pose().translate(x + 1, y + 1);
             g.pose().scale(0.5f, 0.5f);
+            backdrop(g, font, t);
             g.text(font, t, 0, 0, 0xFFFFFFFF, true);
             g.pose().popMatrix();
         }
