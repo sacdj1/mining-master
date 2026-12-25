@@ -27,6 +27,7 @@ public abstract class ClientPacketListenerMixin {
     private void reachthrough$actionBar(ClientboundSetActionBarTextPacket p, CallbackInfo ci) {
         com.sacdj.reachthrough.DfBreakBar.onActionBar(p.text());
         com.sacdj.reachthrough.modules.Alerts.onActionBar(p.text());
+        com.sacdj.reachthrough.BlockDrops.onActionBar(p.text());
     }
 
     @Inject(method = "setTitleText", at = @At("HEAD"))

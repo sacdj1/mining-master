@@ -63,6 +63,27 @@ public class ValueHud extends HudElement {
         .visible(showGear::get)
         .build());
 
+    private final Setting<Boolean> gearHotbar = sgGeneral.add(new BoolSetting.Builder()
+        .name("gear-includes-hotbar")
+        .description("Count your hotbar (pickaxe, tools...) in the Gear line, whatever include-hotbar says for the inventory total.")
+        .defaultValue(true)
+        .visible(showGear::get)
+        .build());
+
+    private final Setting<Boolean> gearArmor = sgGeneral.add(new BoolSetting.Builder()
+        .name("gear-includes-armor")
+        .description("Count worn armour and the offhand item in the Gear line, whatever include-armor-and-offhand says for the inventory total.")
+        .defaultValue(true)
+        .visible(showGear::get)
+        .build());
+
+    private final Setting<Boolean> gearBreakdown = sgGeneral.add(new BoolSetting.Builder()
+        .name("gear-breakdown")
+        .description("Under the Gear line, one line per piece of gear with what it's worth (? = worth not known yet: open its recipe so it can be learned).")
+        .defaultValue(false)
+        .visible(showGear::get)
+        .build());
+
     public enum Format { Short, Full }
 
     private final Setting<Format> format = sgGeneral.add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<Format>()
@@ -178,8 +199,16 @@ public class ValueHud extends HudElement {
             colors.add(showTotal.get() || showPurse.get() ? otherColor.get() : totalColor.get());
         }
         if (showGear.get() && ii != null) {
-            lines.add("Gear: " + fmt(ii.gearTotal(hotbar.get(), armor.get(), gearAccessories.get())));
+            var pieces = ii.gearPieces(gearHotbar.get(), gearArmor.get(), gearAccessories.get());
+            double sum = 0;
+            int unknown = 0;
+            for (var p : pieces) { if (p.worth() >= 0) sum += p.worth(); else unknown++; }
+            lines.add("Gear: " + fmt(sum) + (unknown > 0 ? " (" + unknown + " unknown)" : ""));
             colors.add(otherColor.get());
+            if (gearBreakdown.get()) for (var p : pieces) {
+                lines.add("  " + p.name() + ": " + (p.worth() >= 0 ? fmt(p.worth()) : "?"));
+                colors.add(otherColor.get());
+            }
         }
         if (held.get() && t[2] > 0) { lines.add("Held: " + fmt(t[2])); colors.add(otherColor.get()); }
         if (menu.get() && t[1] >= 0) { lines.add("Menu: " + fmt(t[1])); colors.add(otherColor.get()); }

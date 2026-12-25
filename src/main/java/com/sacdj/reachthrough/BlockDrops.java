@@ -19,7 +19,9 @@ import java.util.Map;
 /**
  * What each block drops, learned as you mine: DF items that arrive in your inventory within a second of you breaking
  * a block (no menu open) count as that block's drops. If blocks of different kinds broke in that second, the items
- * can't be told apart and nothing is learned from them. Saved to mining-master/block-drops.txt.
+ * can't be told apart and nothing is learned from them. Items the plot's autoseller sells straight away never reach the
+ * inventory; its action bar line ("Sold 2 Pebble for 1.5¢") counts them too (count-autosold-drops).
+ * Saved to mining-master/block-drops.txt.
  */
 public final class BlockDrops {
     private static final Path FILE = FabricLoader.getInstance().getGameDir().resolve("mining-master").resolve("block-drops.txt");
@@ -40,8 +42,32 @@ public final class BlockDrops {
     private static final Map<String, Integer> lastCounts = new HashMap<>();
     private static boolean loaded, dirty, haveCounts;
     private static long savedAt;
+    /** Item name -> amount the autoseller sold since last tick. */
+    private static final Map<String, Integer> sold = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.regex.Pattern SOLD = java.util.regex.Pattern.compile("^Sold ([0-9][0-9,]*)x? (.+?) for [0-9][0-9.,]*\\s*¢");
+    private static meteordevelopment.meteorclient.settings.Setting<Boolean> countSold;
 
     private BlockDrops() {}
+
+    public static void install() {
+        if (countSold != null) return;
+        var g = meteordevelopment.meteorclient.systems.config.Config.get().settings.createGroup("Mining Master: Block Drops");
+        countSold = g.add(new meteordevelopment.meteorclient.settings.BoolSetting.Builder()
+            .name("count-autosold-drops")
+            .description("Block Drops also counts the items the autoseller sells as you mine (its \"Sold 1 Pebble for 0.75¢\" action bar line), since those never reach your inventory.")
+            .defaultValue(true)
+            .build());
+    }
+
+    /** An action bar line: an autoseller sale is a drop of the block just broken. */
+    public static void onActionBar(net.minecraft.network.chat.Component text) {
+        if (text == null || (countSold != null && !countSold.get())) return;
+        var m = SOLD.matcher(text.getString().replaceAll("\\p{Cf}", "").trim());
+        if (!m.find()) return;
+        try {
+            sold.merge(m.group(2).trim(), Integer.parseInt(m.group(1).replace(",", "")), Integer::sum);
+        } catch (NumberFormatException ignored) {}
+    }
 
     public static String blockId(BlockState st) {
         return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
@@ -71,7 +97,7 @@ public final class BlockDrops {
     /** Every tick: items that came in since last tick go to the block broken just before (if only one kind was). */
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) { haveCounts = false; recent.clear(); return; }
+        if (mc.player == null) { haveCounts = false; recent.clear(); sold.clear(); return; }
         long now = ActivationWatchdog.tick;
         recent.removeIf(b -> now - b.tick > WINDOW);
         Map<String, Integer> counts = new HashMap<>();
@@ -85,18 +111,27 @@ public final class BlockDrops {
             sample.putIfAbsent(n, st);
         }
         boolean menu = mc.gui.screen() != null;
-        if (haveCounts && !menu && !recent.isEmpty()) {
+        Map<String, Integer> gains = new HashMap<>();
+        if (haveCounts && !menu) {
+            for (var e : counts.entrySet()) {
+                int got = e.getValue() - lastCounts.getOrDefault(e.getKey(), 0);
+                if (got > 0) gains.put(e.getKey(), got);
+            }
+        }
+        for (String k : new ArrayList<>(sold.keySet())) {
+            Integer n = sold.remove(k);
+            if (n != null && n > 0) gains.merge(k, n, Integer::sum);
+        }
+        if (!gains.isEmpty() && !recent.isEmpty()) {
             String block = recent.getFirst().block;
             boolean one = recent.stream().allMatch(b -> b.block.equals(block));
             if (one) {
-                for (var e : counts.entrySet()) {
-                    int got = e.getValue() - lastCounts.getOrDefault(e.getKey(), 0);
-                    if (got <= 0) continue;
+                for (var e : gains.entrySet()) {
                     Drop d = drops.computeIfAbsent(block, k -> new LinkedHashMap<>()).computeIfAbsent(e.getKey(), k -> new Drop());
                     d.times++;
-                    d.amount += got;
+                    d.amount += e.getValue();
                     dirty = true;
-                    ItemLooks.index(sample.get(e.getKey()));
+                    if (sample.containsKey(e.getKey())) ItemLooks.index(sample.get(e.getKey()));
                 }
             }
         }

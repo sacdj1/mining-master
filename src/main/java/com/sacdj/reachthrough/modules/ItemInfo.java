@@ -70,7 +70,7 @@ public class ItemInfo extends Module {
     public enum RarityText { Letter, Number, Short, Name }
     public enum ValueOf { Stack, Each }
     public enum ValueFormat { Short, Full }
-    public enum EnchantText { Symbol, Short, SymbolAndLevel }
+    public enum EnchantText { Symbol, Short, SymbolAndLevel, SymbolAndCount, SymbolAndTotal }
     public enum BgSource { RarityOnly, RarityOrNameColor }
     public enum WhileHeld { Show, HideOnHeldItem, HideEverywhere }
 
@@ -638,7 +638,7 @@ public class ItemInfo extends Module {
 
     private final Setting<EnchantText> enchantText = enchant.group.add(new EnumSetting.Builder<EnchantText>()
         .name("enchant-text")
-        .description("Symbol = ✦, Short = F3 (first letter + level of each enchant), SymbolAndLevel = ✦3 (highest level).")
+        .description("Symbol = ✦, Short = F3 (first letter + level of each enchant), SymbolAndLevel = ✦3 (highest level), SymbolAndCount = ✦2 (how many enchants), SymbolAndTotal = ✦7 (all enchant levels added up: how much enchanting it has had).")
         .defaultValue(EnchantText.Symbol)
         .visible(enchant::on)
         .build());
@@ -1880,6 +1880,16 @@ public class ItemInfo extends Module {
                 for (String[] e : d.enchants) max = Math.max(max, (int) parse(e[1].isEmpty() ? "0" : e[1]));
                 yield enchantSymbol.get() + (max > 0 ? max : "");
             }
+            case SymbolAndCount -> {
+                int n = 0;
+                for (String[] e : d.enchants) if (!e[0].isEmpty()) n++;
+                yield enchantSymbol.get() + (n > 0 ? n : "");
+            }
+            case SymbolAndTotal -> {
+                int sum = 0;
+                for (String[] e : d.enchants) sum += (int) parse(e[1].isEmpty() ? "1" : e[1]);
+                yield enchantSymbol.get() + (sum > 0 ? sum : "");
+            }
         };
     }
 
@@ -1927,6 +1937,31 @@ public class ItemInfo extends Module {
         }
         if (withAccessories) for (ItemStack st : com.sacdj.reachthrough.Backpacks.accessoryItems()) sum += gearOf(st);
         return sum;
+    }
+
+    /** One piece of gear: name, worth (-1 = not known yet). */
+    public record GearPiece(String name, double worth) {}
+
+    /** Every piece of gear (DF items that don't sell) on you, with what each is worth when that's known. */
+    public List<GearPiece> gearPieces(boolean withHotbar, boolean withArmor, boolean withAccessories) {
+        List<GearPiece> out = new ArrayList<>();
+        if (mc.player == null) return out;
+        var pinv = mc.player.getInventory();
+        for (int i = 0; i < pinv.getContainerSize(); i++) {
+            if (i < 9 && !withHotbar) continue;
+            if (i >= 36 && !withArmor) continue;
+            addPiece(out, pinv.getItem(i));
+        }
+        if (withAccessories) for (ItemStack st : com.sacdj.reachthrough.Backpacks.accessoryItems()) addPiece(out, st);
+        return out;
+    }
+
+    private void addPiece(List<GearPiece> out, ItemStack st) {
+        if (st == null || st.isEmpty()) return;
+        Df d = cached(st).df;
+        if (d == null || d.value > 0 || com.sacdj.reachthrough.Backpacks.isBackpack(st)) return;
+        GearWorth w = gearWorth.get() ? gearWorth(st, d) : null;
+        out.add(new GearPiece(st.getHoverName().getString().replaceAll("\\p{Cf}", "").trim(), w == null ? -1 : w.total() * st.getCount()));
     }
 
     private double gearOf(ItemStack st) {
