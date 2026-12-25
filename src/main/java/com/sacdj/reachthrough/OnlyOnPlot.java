@@ -32,7 +32,17 @@ public final class OnlyOnPlot {
     private OnlyOnPlot() {}
 
     /** Adds the switch to every module of this addon. Call after the modules are added (before the config loads). */
+    private static Setting<Boolean> errorSound;
+
     public static void install() {
+        if (errorSound == null) {
+            var g = meteordevelopment.meteorclient.systems.config.Config.get().settings.createGroup("Mining Master: Plot-Only Modules");
+            errorSound = g.add(new BoolSetting.Builder()
+                .name("plot-only-error-sound")
+                .description("A short error sound when you try to turn on a module that only works on the Mining Masters plot while you're somewhere else.")
+                .defaultValue(true)
+                .build());
+        }
         for (Module m : Modules.get().getAll()) {
             if (!m.getClass().getName().startsWith("com.sacdj.reachthrough.") || SWITCH.containsKey(m)) continue;
             PlotSwitch ps = m.getClass().getAnnotation(PlotSwitch.class);
@@ -57,6 +67,9 @@ public final class OnlyOnPlot {
         if (resuming || !restricted(m) || ServerInfo.onPlot()) return false;
         boolean inGame = Minecraft.getInstance().level != null;
         heldAt = System.currentTimeMillis();
+        if (inGame && errorSound != null && errorSound.get())
+            Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BASS.value(), 0.6f, 0.7f));
         if (WAITING.remove(m)) {
             if (inGame) Notices.info(m, "Cancelled: won't turn on when you get to the plot.");
         } else {
