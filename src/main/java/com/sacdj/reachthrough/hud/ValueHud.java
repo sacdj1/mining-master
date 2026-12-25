@@ -50,6 +50,19 @@ public class ValueHud extends HudElement {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> showGear = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-gear")
+        .description("A Gear line: what your tools, armour and other gear that doesn't sell are worth (Item Info's gear-worth: recipe, enchants, tier upgrades).")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> gearAccessories = sgGeneral.add(new BoolSetting.Builder()
+        .name("gear-includes-accessories")
+        .description("Count the accessory bag (as last opened) in the Gear line.")
+        .defaultValue(true)
+        .visible(showGear::get)
+        .build());
+
     public enum Format { Short, Full }
 
     private final Setting<Format> format = sgGeneral.add(new meteordevelopment.meteorclient.settings.EnumSetting.Builder<Format>()
@@ -163,6 +176,10 @@ public class ValueHud extends HudElement {
         if (showInventory.get()) {
             lines.add("Inventory: " + fmt(t[0]));
             colors.add(showTotal.get() || showPurse.get() ? otherColor.get() : totalColor.get());
+        }
+        if (showGear.get() && ii != null) {
+            lines.add("Gear: " + fmt(ii.gearTotal(hotbar.get(), armor.get(), gearAccessories.get())));
+            colors.add(otherColor.get());
         }
         if (held.get() && t[2] > 0) { lines.add("Held: " + fmt(t[2])); colors.add(otherColor.get()); }
         if (menu.get() && t[1] >= 0) { lines.add("Menu: " + fmt(t[1])); colors.add(otherColor.get()); }

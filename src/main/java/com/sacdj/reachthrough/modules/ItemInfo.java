@@ -1916,6 +1916,28 @@ public class ItemInfo extends Module {
         return w == null ? 0 : w.total();
     }
 
+    /** Your gear's worth: items that don't sell (tools, armour...) valued through gear-worth; hotbar / armor+offhand / accessory bag optional. */
+    public double gearTotal(boolean withHotbar, boolean withArmor, boolean withAccessories) {
+        if (mc.player == null || !gearWorth.get()) return 0;
+        double sum = 0;
+        var pinv = mc.player.getInventory();
+        for (int i = 0; i < pinv.getContainerSize(); i++) {
+            if (i < 9 && !withHotbar) continue;
+            if (i >= 36 && !withArmor) continue;
+            sum += gearOf(pinv.getItem(i));
+        }
+        if (withAccessories) for (ItemStack st : com.sacdj.reachthrough.Backpacks.accessoryItems()) sum += gearOf(st);
+        return sum;
+    }
+
+    private double gearOf(ItemStack st) {
+        if (st == null || st.isEmpty()) return 0;
+        Df d = cached(st).df;
+        if (d == null) return 0;
+        GearWorth w = gearWorth(st, d);
+        return w == null ? 0 : w.total() * st.getCount();
+    }
+
     /** recipe = through the recipe; extras = enchants + modifiers; missing = ingredients with no known value. */
     private record GearWorth(double total, double recipe, double extras, List<String> missing) {}
 
