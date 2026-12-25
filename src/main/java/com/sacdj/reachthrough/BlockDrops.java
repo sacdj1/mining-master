@@ -120,6 +120,19 @@ public final class BlockDrops {
         return out;
     }
 
+    /** Blocks this item was seen dropping from: block id -> {times it dropped, total amount, breaks of that block}. */
+    public static Map<String, long[]> sourcesOf(String item) {
+        load();
+        Map<String, long[]> out = new LinkedHashMap<>();
+        for (var e : drops.entrySet()) {
+            for (var d : e.getValue().entrySet()) {
+                if (!d.getKey().equalsIgnoreCase(item.trim())) continue;
+                out.put(e.getKey(), new long[] {d.getValue().times, d.getValue().amount, breaks.getOrDefault(e.getKey(), 0)});
+            }
+        }
+        return out;
+    }
+
     public static void forget(String block) {
         load();
         if (block == null) { breaks.clear(); drops.clear(); }

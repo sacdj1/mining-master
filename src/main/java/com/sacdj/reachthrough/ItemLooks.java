@@ -114,6 +114,17 @@ public final class ItemLooks {
         return new java.util.ArrayList<>(out);
     }
 
+    /** Name (capitalised) of every item seen, by hypercube id. */
+    public static java.util.Map<String, String> namesById() {
+        load();
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (String n : knownNames()) {
+            String id = ids.get(nameKey(n));
+            if (id != null) out.putIfAbsent(id, n);
+        }
+        return out;
+    }
+
     /** The hypercube id of the item with this name, or null if never seen. */
     public static String idOf(String name) {
         load();
