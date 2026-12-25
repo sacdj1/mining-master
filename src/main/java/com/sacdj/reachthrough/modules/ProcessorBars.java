@@ -408,13 +408,24 @@ public final class ProcessorBars {
         for (Job j : jobs) if (j.name.equals(k) && slot.index != j.inputSlot) same.add(j);
         if (same.size() <= 1) return same.isEmpty() ? null : same.get(0);
         same.sort(java.util.Comparator.comparingLong(Job::start));
-        int idx = 0;
+        int idx = 0, shown = 0;
+        boolean before = true;
         if (mc.player != null && mc.gui.screen() instanceof AbstractContainerScreen<?> scr) {
             var pinv = mc.player.getInventory();
             for (Slot s : scr.getMenu().slots) {
-                if (s == slot) break;
-                if (s.container != pinv && s.hasItem() && inSlots(jobSlots, s.index) && key(s.getItem()).equals(k)) idx++;
+                if (s == slot) before = false;
+                if (s.container != pinv && s.hasItem() && inSlots(jobSlots, s.index) && key(s.getItem()).equals(k)) {
+                    shown++;
+                    if (before) idx++;
+                }
             }
+        }
+        // A finished job whose slot now shows something else (its output) isn't one of these slots any more:
+        // drop finished jobs, oldest first, until there are as many jobs as slots, so the next job doesn't take its place.
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < same.size() && same.size() > Math.max(1, shown); ) {
+            if (same.get(i).end <= now) same.remove(i);
+            else i++;
         }
         return same.get(Math.min(idx, same.size() - 1));
     }
