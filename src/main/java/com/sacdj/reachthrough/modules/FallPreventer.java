@@ -127,6 +127,31 @@ public class FallPreventer extends Module {
         .build()
     );
 
+    private final Setting<List<String>> noFallGear = sgGeneral.add(new StringListSetting.Builder()
+        .name("no-fall-damage-gear")
+        .description("Gear that stops all fall damage (by name or hypercube id, any case). While you wear one of these (armour slots or offhand), Fall Preventer never blocks a break for falling, and learn-fall-damage doesn't learn from those falls.")
+        .defaultValue(new ArrayList<>(List.of("Aero Boots")))
+        .build()
+    );
+
+    /** Wearing gear from no-fall-damage-gear? */
+    private boolean noFallDamage() {
+        if (mc.player == null || noFallGear.get().isEmpty()) return false;
+        var inv = mc.player.getInventory();
+        for (int i = 36; i < Math.min(41, inv.getContainerSize()); i++) {
+            var st = inv.getItem(i);
+            if (st.isEmpty()) continue;
+            String name = st.getHoverName().getString().replaceAll("\\p{Cf}", "").trim();
+            String id = com.sacdj.reachthrough.ItemIds.id(st);
+            for (String g : noFallGear.get()) {
+                String k = g.trim();
+                if (k.isEmpty()) continue;
+                if (name.equalsIgnoreCase(k) || (!id.isEmpty() && id.equalsIgnoreCase(k.replace(' ', '_')))) return true;
+            }
+        }
+        return false;
+    }
+
     private final Setting<Boolean> softLandings = sgGeneral.add(new BoolSetting.Builder()
         .name("soft-landings")
         .description("Landing in water, on slime, in cobwebs or powder snow counts as safe.")
@@ -242,7 +267,7 @@ public class FallPreventer extends Module {
     @meteordevelopment.orbit.EventHandler
     private void onTick(meteordevelopment.meteorclient.events.world.TickEvent.Post event) {
         var p = mc.player;
-        if (p == null || !learnDamage.get() || check.get() != Check.Health) { landedTicks = -1; return; }
+        if (p == null || !learnDamage.get() || check.get() != Check.Health || noFallDamage()) { landedTicks = -1; wasAir = false; airFall = 0; return; }
         if (!p.onGround()) {
             if (!p.isInWater() && !p.isInLava() && !p.getAbilities().flying && !p.isFallFlying()) airFall = Math.max(airFall, (float) p.fallDistance);
             else airFall = 0;
@@ -464,6 +489,7 @@ public class FallPreventer extends Module {
     /** Would a drop this long be too much right now (rule, distance or health check)? */
     private boolean tooFar(double fall) {
         if (Double.isNaN(fall) || fall <= 0) return false;
+        if (fall != Double.POSITIVE_INFINITY && noFallDamage()) return false; // e.g. Aero Boots (the void still kills)
         Integer rule = ruleValue();
         if (rule != null) return rule >= 0 && fall > rule + 1e-3;
         if (check.get() == Check.Distance) return fall > maxFall.get() + 1e-3;
@@ -534,6 +560,7 @@ public class FallPreventer extends Module {
 
     @Override
     public String getInfoString() {
+        if (mc.player != null && noFallDamage()) return "no fall damage (gear)";
         Integer rule = mc.player == null ? null : ruleValue();
         if (rule != null) return rule < 0 ? "off here" : "max " + rule + " (rule)";
         return check.get() == Check.Health ? "health check" : "max " + maxFall.get();
