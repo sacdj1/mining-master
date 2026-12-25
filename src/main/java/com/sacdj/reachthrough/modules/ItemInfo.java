@@ -70,7 +70,7 @@ public class ItemInfo extends Module {
     public enum RarityText { Letter, Number, Short, Name }
     public enum ValueOf { Stack, Each }
     public enum ValueFormat { Short, Full }
-    public enum EnchantText { Symbol, Short, SymbolAndLevel, SymbolAndCount, SymbolAndTotal }
+    public enum EnchantText { Symbol, Short, SymbolAndLevel, SymbolAndCount, SymbolAndTotal, SymbolCountAndTotal }
     public enum BgSource { RarityOnly, RarityOrNameColor }
     public enum WhileHeld { Show, HideOnHeldItem, HideEverywhere }
 
@@ -638,7 +638,7 @@ public class ItemInfo extends Module {
 
     private final Setting<EnchantText> enchantText = enchant.group.add(new EnumSetting.Builder<EnchantText>()
         .name("enchant-text")
-        .description("Symbol = ✦, Short = F3 (first letter + level of each enchant), SymbolAndLevel = ✦3 (highest level), SymbolAndCount = ✦2 (how many enchants), SymbolAndTotal = ✦7 (all enchant levels added up: how much enchanting it has had).")
+        .description("Symbol = ✦, Short = F3 (first letter + level of each enchant), SymbolAndLevel = ✦3 (highest level), SymbolAndCount = ✦2 (how many enchants), SymbolAndTotal = ✦7 (all enchant levels added up: how much enchanting it has had), SymbolCountAndTotal = ✦2/8 (both, each in its own colour).")
         .defaultValue(EnchantText.Symbol)
         .visible(enchant::on)
         .build());
@@ -647,6 +647,20 @@ public class ItemInfo extends Module {
         .name("enchant-symbol")
         .defaultValue("✦")
         .visible(() -> enchant.on() && enchantText.get() != EnchantText.Short)
+        .build());
+
+    private final Setting<SettingColor> enchantCountColor = enchant.group.add(new ColorSetting.Builder()
+        .name("enchant-count-color")
+        .description("Colour of the number of enchants in SymbolCountAndTotal (✦2/8: the 2).")
+        .defaultValue(new SettingColor(85, 255, 255))
+        .visible(() -> enchant.on() && enchantText.get() == EnchantText.SymbolCountAndTotal)
+        .build());
+
+    private final Setting<SettingColor> enchantTotalColor = enchant.group.add(new ColorSetting.Builder()
+        .name("enchant-total-color")
+        .description("Colour of the enchant levels added up in SymbolCountAndTotal (✦2/8: the 8).")
+        .defaultValue(new SettingColor(255, 170, 0))
+        .visible(() -> enchant.on() && enchantText.get() == EnchantText.SymbolCountAndTotal)
         .build());
 
     private final Element modifier = new Element("Modifier Mark", "modifier", "A mark on items with a modifier.",
@@ -1772,7 +1786,10 @@ public class ItemInfo extends Module {
         else if (c.df != null && m.notInMuseum(stack) && m.museumFrame.shown()) drawFrame(g, x, y, 1, m.museumFrame.argb(c.df.color, null));
     }
 
-    private record Mark(Anchor anchor, int line, float scale, String text, int argb) {}
+    /** rich (may be null) = the same text with colours of its own. */
+    private record Mark(Anchor anchor, int line, float scale, String text, int argb, Component rich) {
+        Mark(Anchor anchor, int line, float scale, String text, int argb) { this(anchor, line, scale, text, argb, null); }
+    }
 
     /** Marks on the icon (called after the item and its count are drawn). */
     public static void drawBadges(GuiGraphicsExtractor g, Font font, ItemStack stack, int x, int y) {
@@ -1815,7 +1832,11 @@ public class ItemInfo extends Module {
                 }
             }
             if (!d.outputs.isEmpty() && m.processable.shown()) marks.add(m.mark(m.processable, m.processableSymbol.get(), d.color, null));
-            if (!d.enchants.isEmpty() && m.enchant.shown()) marks.add(m.mark(m.enchant, m.enchantLabel(d), d.color, null));
+            if (!d.enchants.isEmpty() && m.enchant.shown()) {
+                Mark mk = m.mark(m.enchant, m.enchantLabel(d), d.color, null);
+                if (m.enchantText.get() == EnchantText.SymbolCountAndTotal) mk = new Mark(mk.anchor(), mk.line(), mk.scale(), mk.text(), mk.argb(), m.enchantRich(d));
+                marks.add(mk);
+            }
             if (!d.modifiers.isEmpty() && m.modifier.shown()) marks.add(m.mark(m.modifier, m.modifierSymbol.get(), d.color, null));
             if (d.artifactNo > 0 && m.artifactNumber.shown()) marks.add(m.mark(m.artifactNumber, m.artifactNumberFormat.get().replace("{n}", String.valueOf(d.artifactNo)), d.color, null));
             if (d.accSlots > 0 && m.accSlots.shown()) marks.add(m.mark(m.accSlots, m.accSlotsFormat.get().replace("{n}", trim(d.accSlots)), d.color, null));
@@ -1832,7 +1853,7 @@ public class ItemInfo extends Module {
         for (Mark mk : marks) {
             if (mk.text.isEmpty() || (mk.argb >>> 24) == 0) continue;
             float s = mk.scale;
-            int tw = font.width(mk.text);
+            int tw = mk.rich != null ? font.width(mk.rich) : font.width(mk.text);
             float w = tw * s, h = (font.lineHeight - 1) * s, step = font.lineHeight * s;
             int col = mk.anchor.ordinal() % 3, row = mk.anchor.ordinal() / 3;
             float bx = col == 0 ? x : col == 1 ? x + (16 - w) / 2 : x + 16 - w;
@@ -1841,7 +1862,8 @@ public class ItemInfo extends Module {
             g.pose().translate(bx, by);
             g.pose().scale(s, s);
             if (bg && (bgCol >>> 24) != 0) g.fill(-pad, -pad, tw + pad - (sh ? 0 : 1), font.lineHeight - 1 + pad, bgCol);
-            g.text(font, mk.text, 0, 0, mk.argb, sh);
+            if (mk.rich != null) g.text(font, mk.rich, 0, 0, mk.argb, sh);
+            else g.text(font, mk.text, 0, 0, mk.argb, sh);
             g.pose().popMatrix();
         }
     }
@@ -1885,12 +1907,30 @@ public class ItemInfo extends Module {
                 for (String[] e : d.enchants) if (!e[0].isEmpty()) n++;
                 yield enchantSymbol.get() + (n > 0 ? n : "");
             }
-            case SymbolAndTotal -> {
-                int sum = 0;
-                for (String[] e : d.enchants) sum += (int) parse(e[1].isEmpty() ? "1" : e[1]);
-                yield enchantSymbol.get() + (sum > 0 ? sum : "");
-            }
+            case SymbolAndTotal -> enchantSymbol.get() + (enchantTotal(d) > 0 ? enchantTotal(d) : "");
+            case SymbolCountAndTotal -> enchantSymbol.get() + enchantCount(d) + "/" + enchantTotal(d);
         };
+    }
+
+    private static int enchantCount(Df d) {
+        int n = 0;
+        for (String[] e : d.enchants) if (!e[0].isEmpty()) n++;
+        return n;
+    }
+
+    private int enchantTotal(Df d) {
+        int sum = 0;
+        for (String[] e : d.enchants) sum += (int) parse(e[1].isEmpty() ? "1" : e[1]);
+        return sum;
+    }
+
+    /** ✦2/8 with the count and the total in their own colours (the symbol and / keep the mark's colour). */
+    private Component enchantRich(Df d) {
+        MutableComponent c = Component.literal(enchantSymbol.get());
+        c.append(Component.literal(String.valueOf(enchantCount(d))).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(enchantCountColor.get().getPacked() & 0xFFFFFF))));
+        c.append(Component.literal("/"));
+        c.append(Component.literal(String.valueOf(enchantTotal(d))).withStyle(Style.EMPTY.withColor(TextColor.fromRgb(enchantTotalColor.get().getPacked() & 0xFFFFFF))));
+        return c;
     }
 
     private String categorySymbol(String category) {
