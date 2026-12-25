@@ -27,6 +27,7 @@ public abstract class AbstractContainerScreenMixin {
 
     @Inject(method = "extractLabels", at = @At("RETURN"))
     private void reachthrough$menuTotal(GuiGraphicsExtractor g, int mouseX, int mouseY, CallbackInfo ci) {
+        com.sacdj.reachthrough.MenuStack.begin((AbstractContainerScreen<?>) (Object) this);
         ItemInfo.drawMenuTotal(g, net.minecraft.client.Minecraft.getInstance().font, (AbstractContainerScreen<?>) (Object) this, imageWidth, imageHeight, titleLabelY);
         com.sacdj.reachthrough.modules.ProcessorBars.drawSummary(g, net.minecraft.client.Minecraft.getInstance().font, imageWidth);
         com.sacdj.reachthrough.modules.ProcessorOutputs.draw(g, net.minecraft.client.Minecraft.getInstance().font, (AbstractContainerScreen<?>) (Object) this, leftPos, topPos, imageWidth, mouseX, mouseY);

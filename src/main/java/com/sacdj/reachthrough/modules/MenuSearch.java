@@ -54,6 +54,13 @@ public final class MenuSearch {
         return s.replaceAll("\\p{Cf}", "").strip();
     }
 
+    /** Pixels the search bar takes above the menu's top edge (MenuStack), 0 when it isn't shown on this menu. */
+    private static int barAbove;
+
+    public static int heightAbove(AbstractContainerScreen<?> scr) {
+        return box != null && on == scr ? Math.max(0, barAbove) : 0;
+    }
+
     private static boolean wanted(AbstractContainerScreen<?> scr) {
         GuiHelpers g = GuiHelpers.active();
         if (g == null || !g.searchBar.get()) return false;
@@ -92,6 +99,7 @@ public final class MenuSearch {
         var acc = (AbstractContainerScreenAccessor) scr;
         int left = acc.reachthrough$leftPos(), top = acc.reachthrough$topPos(), width = acc.reachthrough$imageWidth();
         int y = Math.max(2, top - H - 3);
+        barAbove = top - y;
         var inv = (com.sacdj.reachthrough.mixin.ScreenWidgetsInvoker) scr;
         inv.reachthrough$addRenderableWidget(new Frame(left, y, width, H));
         Font font = Minecraft.getInstance().font;

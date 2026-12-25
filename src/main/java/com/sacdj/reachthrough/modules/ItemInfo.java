@@ -1621,8 +1621,7 @@ public class ItemInfo extends Module {
             if (titleRow) { x = imageWidth - 8 - w; y = titleY; }
             else if (pos == GuiHelpers.TotalPos.Below) { x = (imageWidth - w) / 2; y = imageHeight + 4 + i * row; }
             else {
-                int k = pos == GuiHelpers.TotalPos.TitleRow && totalShown ? i - 1 : i; // TitleRow: the purse takes the spot above the menu
-                x = (imageWidth - w) / 2; y = -12 - k * row;
+                x = (imageWidth - w) / 2; y = com.sacdj.reachthrough.MenuStack.above(font.lineHeight + 2) + 2; // above the search bar / earlier lines
             }
             if (!titleRow) g.fill(x - 3, y - 2, x + w + 3, y + font.lineHeight, 0xB0000000);
             g.text(font, text, x, y, colors.get(i), true);
@@ -1684,7 +1683,7 @@ public class ItemInfo extends Module {
             }
         }
         int w = font.width(text);
-        int x = (imageWidth - w) / 2, y = GuiHelpers.s().menuTotalPos.get() == GuiHelpers.TotalPos.Below ? imageHeight + 4 : -12;
+        int x = (imageWidth - w) / 2, y = GuiHelpers.s().menuTotalPos.get() == GuiHelpers.TotalPos.Below ? imageHeight + 4 : com.sacdj.reachthrough.MenuStack.above(font.lineHeight + 2) + 2;
         g.fill(x - 3, y - 2, x + w + 3, y + font.lineHeight, 0xB0000000);
         g.text(font, text, x, y, color, true);
     }

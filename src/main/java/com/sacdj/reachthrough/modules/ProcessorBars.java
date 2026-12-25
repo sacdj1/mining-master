@@ -594,7 +594,7 @@ public final class ProcessorBars {
         String text = running == 0 ? pb.jobs.size() + " job" + (pb.jobs.size() == 1 ? "" : "s") + " ✔ all done"
             : running + " job" + (running == 1 ? "" : "s") + " running · all done in " + fmt(pb.lastEnd() - now);
         int tw = font.width(text);
-        int y = -26;
+        int y = com.sacdj.reachthrough.MenuStack.above(font.lineHeight + 7) + 2; // above the search bar and the menu total
         g.fill(0, y - 2, imageWidth, y + font.lineHeight + 5, 0xB0000000);
         g.text(font, text, (imageWidth - tw) / 2, y, 0xFFFFFFFF, true);
         g.fill(3, y + font.lineHeight + 1, imageWidth - 3, y + font.lineHeight + 3, 0xFF000000);
