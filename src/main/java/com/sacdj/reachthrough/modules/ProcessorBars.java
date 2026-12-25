@@ -224,10 +224,12 @@ public final class ProcessorBars {
         return (int) (stack / 5);
     }
 
-    private static void drawOutputs(GuiGraphicsExtractor g, Font font, int n, int x, int y) {
+    /** →N: top right on its own; under the time-left text (left, second line) when that's shown, so they don't overlap. */
+    private static void drawOutputs(GuiGraphicsExtractor g, Font font, int n, int x, int y, boolean underTime) {
         String s = "\u2192" + n;
         g.pose().pushMatrix();
-        g.pose().translate(x + 16 - font.width(s) * 0.5f, y + 1);
+        if (underTime) g.pose().translate(x + 1, y + 1 + font.lineHeight * 0.5f + 0.5f);
+        else g.pose().translate(x + 16 - font.width(s) * 0.5f, y + 1);
         g.pose().scale(0.5f, 0.5f);
         g.text(font, s, 0, 0, 0xFF7CFF8A, true);
         g.pose().popMatrix();
@@ -506,7 +508,7 @@ public final class ProcessorBars {
             Pattern confirm = compile(pb.confirmRegex.get());
             if (confirm != null && confirm.matcher(stack.getHoverName().getString()).find()) {
                 int n = outputsOf(stack, null);
-                if (n > 0) drawOutputs(g, font, n, x, y);
+                if (n > 0) drawOutputs(g, font, n, x, y, false);
                 return;
             }
         }
@@ -514,7 +516,7 @@ public final class ProcessorBars {
         if (p < 0) return;
         if (pb.outputCount.get()) {
             Job oj = pb.jobFor(slot, stack);
-            if (oj != null && oj.outputs > 0) drawOutputs(g, font, oj.outputs, x, y);
+            if (oj != null && oj.outputs > 0) drawOutputs(g, font, oj.outputs, x, y, pb.timeText.get());
         }
         if (pb.barMode.get() == BarMode.AllAtOnce) {
             double all = pb.allProgress(now);
