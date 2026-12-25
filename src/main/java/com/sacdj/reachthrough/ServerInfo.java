@@ -10,6 +10,8 @@ import java.util.regex.Pattern;
 /** Bits of server info other modules read (tab list header/footer, set by ClientPacketListenerMixin). */
 public final class ServerInfo {
     public static volatile String tabHeader = "", tabFooter = "";
+    /** The same, with their colours (Tab List Stats reads each stat symbol's colour). */
+    public static volatile net.minecraft.network.chat.Component tabHeaderText = net.minecraft.network.chat.Component.empty(), tabFooterText = net.minecraft.network.chat.Component.empty();
 
     private static final Pattern DF_ADDRESS = Pattern.compile("(?i)(^|\\.)(mcdiamondfire\\.com|diamondfire\\.games)\\.?(:\\d+)?$");
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Mining Master");

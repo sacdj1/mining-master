@@ -19,6 +19,8 @@ public abstract class ClientPacketListenerMixin {
     private void reachthrough$tabList(ClientboundTabListPacket packet, CallbackInfo ci) {
         ServerInfo.tabHeader = packet.header().getString();
         ServerInfo.tabFooter = packet.footer().getString();
+        ServerInfo.tabHeaderText = packet.header();
+        ServerInfo.tabFooterText = packet.footer();
     }
 
     @Inject(method = "setActionBarText", at = @At("HEAD"))

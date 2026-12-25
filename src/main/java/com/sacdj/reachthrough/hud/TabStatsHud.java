@@ -61,6 +61,18 @@ public class TabStatsHud extends HudElement {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> tablistColors = sgGeneral.add(new BoolSetting.Builder()
+        .name("tablist-colors")
+        .description("Each stat takes the colour its symbol has in the tab list (falls back to the colours below when it has none).")
+        .defaultValue(true)
+        .build());
+
+    private final Setting<Boolean> showNew = sgGeneral.add(new BoolSetting.Builder()
+        .name("show-new-stats")
+        .description("Stats in the tab list that aren't in the stats list (a number then a symbol, e.g. one the plot just added) are shown too, by their symbol; each new one is written to the log once.")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Boolean> colorCoded = sgGeneral.add(new BoolSetting.Builder()
         .name("color-coded")
         .description("Each of Break Power, Break Speed and Luck has its own colour (symbol and number). Off: every number uses value-color.")
@@ -112,6 +124,15 @@ public class TabStatsHud extends HudElement {
 
     private Map<String, Pattern> patterns;
     private final Map<String, String> symbols = new LinkedHashMap<>();
+    /** Stat name -> the colour its symbol has in the tab list; the same for the extra stats, by symbol. */
+    private final Map<String, Integer> statColors = new java.util.HashMap<>(), extraColors = new java.util.HashMap<>();
+    /** Stats found by their symbol only: symbol -> value, in tab list order. */
+    private final Map<String, String> extra = new LinkedHashMap<>();
+    private final java.util.Set<String> loggedNew = new java.util.HashSet<>();
+    /** A number, a few spaces, then one symbol character (not a letter, digit or money / percent sign). */
+    private static final Pattern ANY = Pattern.compile(NUMBER_RAW() + "[ \\t]{0,3}([^\\p{L}\\p{N}\\s\u00A2%,.:;+\\-()\\[\\]|/*#'\"!?<>=])");
+
+    private static String NUMBER_RAW() { return "([+-]?[\\d,]*\\.?\\d+\\s?(?:%|x)?)"; }
     private final Map<String, String> last = new LinkedHashMap<>();
     private long readAt;
     private boolean dumped;
@@ -158,22 +179,73 @@ public class TabStatsHud extends HudElement {
         return sb.toString();
     }
 
+    /** The tab list's text and, for each character, its colour (-1 = none): header, footer, then every row. */
+    private String styledText(List<Integer> cols) {
+        StringBuilder sb = new StringBuilder();
+        List<net.minecraft.network.chat.Component> parts = new ArrayList<>(List.of(ServerInfo.tabHeaderText, ServerInfo.tabFooterText));
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getConnection() != null) for (PlayerInfo p : mc.getConnection().getListedOnlinePlayers())
+            if (p.getTabListDisplayName() != null) parts.add(p.getTabListDisplayName());
+        for (int i = 0; i < parts.size(); i++) {
+            if (i > 0) { sb.append('\n'); cols.add(-1); }
+            parts.get(i).visit((style, str) -> {
+                int c = style.getColor() == null ? -1 : style.getColor().getValue();
+                sb.append(str);
+                for (int k = 0; k < str.length(); k++) cols.add(c);
+                return java.util.Optional.empty();
+            }, net.minecraft.network.chat.Style.EMPTY);
+        }
+        return sb.toString();
+    }
+
     /** Re-read twice a second. */
     private void read() {
         long now = System.currentTimeMillis();
         if (now - readAt < 500) return;
         readAt = now;
-        String text = tabText();
+        List<Integer> cols = new ArrayList<>();
+        String text = styledText(cols);
+        if (text.isBlank()) text = tabText(); // nothing styled yet
         last.clear();
+        statColors.clear();
         for (Map.Entry<String, Pattern> e : patterns().entrySet()) {
             Matcher m = e.getValue().matcher(text);
-            if (m.find()) last.put(e.getKey(), m.group(1).strip());
+            if (!m.find()) continue;
+            last.put(e.getKey(), m.group(1).strip());
+            String sym = symbols.getOrDefault(e.getKey(), "");
+            int at = sym.isEmpty() ? -1 : m.end() - sym.length();
+            if (at >= 0 && at < cols.size() && cols.get(at) >= 0) statColors.put(e.getKey(), cols.get(at));
+        }
+        // stats the list doesn't know: a number then a symbol nobody has claimed
+        extra.clear();
+        extraColors.clear();
+        if (showNew.get()) {
+            java.util.Set<String> mine = new java.util.HashSet<>(symbols.values());
+            Matcher m = ANY.matcher(text);
+            while (m.find()) {
+                String sym = m.group(2);
+                if (mine.contains(sym) || extra.containsKey(sym)) continue;
+                extra.put(sym, m.group(1).strip());
+                int at = m.start(2);
+                if (at < cols.size() && cols.get(at) >= 0) extraColors.put(sym, cols.get(at));
+                if (loggedNew.add(sym)) LOG.info("Tab List Stats: new stat in the tab list: {} {} (add it to stats as Name={})", m.group(1).strip(), sym, sym);
+            }
         }
         // Nothing found while on the plot: write the tab list to the log once, so the format can be looked at.
         if (last.isEmpty() && !dumped && ServerInfo.onPlot() && text.length() > 2) {
             dumped = true;
-            LOG.info("Tab List Stats: none of {} found in the tab list:\n{}", stats.get(), text.toLowerCase(Locale.ROOT).length() > 4000 ? text.substring(0, 4000) : text);
+            LOG.info("Tab List Stats: none of {} found in the tab list:\n{}", stats.get(), text.length() > 4000 ? text.substring(0, 4000) : text);
         }
+    }
+
+    private static meteordevelopment.meteorclient.utils.render.color.Color rgb(int rgb) {
+        return new meteordevelopment.meteorclient.utils.render.color.Color((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255);
+    }
+
+    /** The colour the stat's symbol has in the tab list (tablist-colors), else the stat's own colour. */
+    private meteordevelopment.meteorclient.utils.render.color.Color colorOf(String name, Integer tabColor) {
+        if (tablistColors.get() && tabColor != null) return rgb(tabColor);
+        return colorOf(name);
     }
 
     /** The stat's own colour (color-coded), else value-color. */
@@ -194,13 +266,17 @@ public class TabStatsHud extends HudElement {
         for (String name : patterns().keySet()) {
             String v = last.get(name);
             if (v == null && !showMissing.get()) continue;
-            SettingColor c = colorOf(name);
+            var c = colorOf(name, statColors.get(name));
             String sym = showSymbols.get() ? symbols.getOrDefault(name, "") : "";
             List<Rows.Seg> segs = new ArrayList<>();
             if (!sym.isEmpty()) segs.add(new Rows.Seg(sym + " ", c));
             if (showNames.get() || sym.isEmpty()) segs.add(new Rows.Seg(name + ": ", labelColor.get()));
             segs.add(new Rows.Seg(v == null ? "?" : v, c));
             rows.segments(segs);
+        }
+        for (var e : extra.entrySet()) {
+            var c = colorOf("", extraColors.get(e.getKey()));
+            rows.segments(List.of(new Rows.Seg(e.getKey() + " ", c), new Rows.Seg(e.getValue(), c)));
         }
         if (isInEditor() && patterns().isEmpty()) rows.text("Tab List Stats", labelColor.get());
         rows.draw(this, renderer, shadow.get(), scale.get(), alignment.get());
