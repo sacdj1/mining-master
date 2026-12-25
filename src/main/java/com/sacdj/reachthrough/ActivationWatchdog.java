@@ -69,6 +69,7 @@ public class ActivationWatchdog {
         Enchants.tick();
         Enhancements.tick();
         BlockDrops.tick();
+        BlockPower.tick();
         Stations.tick();
         SelectionColorSync.tick();
         Backpacks.tick();
@@ -85,6 +86,16 @@ public class ActivationWatchdog {
     private void onBreakBlock(meteordevelopment.meteorclient.events.entity.player.BreakBlockEvent event) {
         var mc = net.minecraft.client.Minecraft.getInstance();
         if (mc.level != null && !event.isCancelled()) BlockDrops.broke(event.blockPos, mc.level.getBlockState(event.blockPos));
+    }
+
+    @EventHandler
+    private void onPacketSend(meteordevelopment.meteorclient.events.packets.PacketEvent.Send event) {
+        BlockPower.onSend(event);
+    }
+
+    @EventHandler
+    private void onPacketReceive(meteordevelopment.meteorclient.events.packets.PacketEvent.Receive event) {
+        BlockPower.onReceive(event);
     }
 
     @EventHandler

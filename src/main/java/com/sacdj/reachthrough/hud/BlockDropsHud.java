@@ -45,6 +45,12 @@ public class BlockDropsHud extends HudElement {
         .defaultValue(true)
         .build());
 
+    private final Setting<Boolean> showPower = sg.add(new BoolSetting.Builder()
+        .name("show-breaking-power")
+        .description("A line with your Break Power and what the block needs (learned as you mine: green = enough, red = too low, grey = not known yet).")
+        .defaultValue(true)
+        .build());
+
     private final Setting<Boolean> showUndiscovered = sg.add(new BoolSetting.Builder()
         .name("show-when-nothing-found")
         .description("Aiming at a block with no drops found yet still shows its name and \"no drops found yet\".")
@@ -103,6 +109,14 @@ public class BlockDropsHud extends HudElement {
         if (list.isEmpty() && !showUndiscovered.get() && !isInEditor()) { setSize(0, 0); return; }
         int breaks = BlockDrops.breaks(id);
         rows.text(st.getBlock().getName().getString() + (showBreaks.get() && breaks > 0 ? " (" + breaks + " broken)" : ""), titleColor.get());
+        if (showPower.get()) {
+            double you = com.sacdj.reachthrough.BlockPower.current();
+            String need = com.sacdj.reachthrough.BlockPower.describe(id);
+            String yours = Double.isNaN(you) ? "?" : (you == Math.rint(you) ? String.valueOf((long) you) : String.valueOf(you));
+            meteordevelopment.meteorclient.utils.render.color.Color c = need == null ? StatusHud.OFF
+                : com.sacdj.reachthrough.BlockPower.tooWeak(st) ? StatusHud.BAD : StatusHud.ON;
+            rows.text("\u2600 Power " + yours + " \u00B7 " + (need == null ? "not known yet" : need), c);
+        }
         if (list.isEmpty()) rows.text("No drops found yet", textColor.get());
         int n = 0;
         for (var e : list) {
