@@ -13,10 +13,10 @@ public abstract class AsteroidModuleMixin {
     @Inject(method = "activate(Z)V", at = @At("HEAD"), cancellable = true)
     private void reachthrough$blockLocked(boolean msg, CallbackInfo ci) {
         if (Locks.isLocked((Module) (Object) this) || com.sacdj.reachthrough.OnlyOnPlot.holdBack((Module) (Object) this)) { ci.cancel(); return; }
-        // Freecam only works on the Mining Masters plot.
-        if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) {
+        // Freecam is turned off in this build.
+        if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam) {
             ci.cancel();
-            if (msg) meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam only works on the Mining Masters plot.");
+            if (msg) meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam is turned off in Mining Master.");
         }
     }
 
@@ -30,13 +30,13 @@ public abstract class AsteroidModuleMixin {
     @Inject(method = "sendToggledMsg", at = @At("HEAD"), cancellable = true)
     private void reachthrough$noLockedMsg(CallbackInfo ci) {
         if (Locks.isLocked((Module) (Object) this) || com.sacdj.reachthrough.OnlyOnPlot.quiet()) ci.cancel();
-        else if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && !com.sacdj.reachthrough.ServerInfo.onPlot()) ci.cancel();
+        else if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam) ci.cancel();
     }
 
     /** Freecam: its text says where it works (shown at the top of its settings). */
     @Inject(method = "getDescription", at = @At("RETURN"), cancellable = true)
     private void reachthrough$freecamNote(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<String> cir) {
         if ((Object) this instanceof meteordevelopment.meteorclient.systems.modules.render.Freecam && com.sacdj.reachthrough.FreecamCollision.forced())
-            cir.setReturnValue(cir.getReturnValue() + " Works on the Mining Masters plot. The camera stops at walls.");
+            cir.setReturnValue(cir.getReturnValue() + " Turned off in Mining Master.");
     }
 }

@@ -23,7 +23,7 @@ public final class ModifiedCategory {
 
     @SuppressWarnings("unchecked")
     private static final List<Class<? extends Module>> MODULES = List.of(
-        Freecam.class, BreakIndicators.class, AutoClicker.class, InventoryTweaks.class, BetterChat.class,
+        BreakIndicators.class, AutoClicker.class, InventoryTweaks.class, BetterChat.class,
         meteordevelopment.meteorclient.systems.modules.render.CameraTweaks.class, BlockSelection.class,
         meteordevelopment.meteorclient.systems.modules.misc.Annoyances.class);
 
@@ -46,6 +46,9 @@ public final class ModifiedCategory {
             Map<Category, List<Module>> groups = (Map<Category, List<Module>>) groupsField.get(mods);
             Field catField = Module.class.getDeclaredField("category");
             catField.setAccessible(true);
+            // Freecam is turned off in this build: not listed in any category.
+            Module fc = mods.get(Freecam.class);
+            if (fc != null) for (List<Module> g : groups.values()) g.remove(fc);
             for (Class<? extends Module> c : MODULES) {
                 Module m = mods.get(c);
                 if (m == null || m.category == MODIFIED) continue;

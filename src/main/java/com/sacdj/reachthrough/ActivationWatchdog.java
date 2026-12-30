@@ -59,12 +59,9 @@ public class ActivationWatchdog {
         StarterConfig.tick();
         InventoryTweaksLimits.tick();
         PublicTweaks.tick();
-        // Freecam only on the Mining Masters plot: switch it off when you leave.
+        // Freecam is turned off in this build (a saved config can't bring it back).
         var fc = Modules.get().get(meteordevelopment.meteorclient.systems.modules.render.Freecam.class);
-        if (fc != null && fc.isActive() && !ServerInfo.onPlot()) {
-            fc.toggle();
-            meteordevelopment.meteorclient.utils.player.ChatUtils.warning("Freecam turned off: it only works on the Mining Masters plot.");
-        }
+        if (fc != null && fc.isActive()) fc.toggle();
         Recipes.tick();
         Enchants.tick();
         Enhancements.tick();
